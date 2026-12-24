@@ -15,8 +15,11 @@ import AnchorDates from './pages/AnchorDates.vue'
 import ReturnsHistory from './pages/ReturnsHistory.vue'
 import Updates from './pages/Updates.vue'
 const nav=[{id:'updates',label:'Data Update',icon:'refresh'},{id:'overview',label:'Overview',icon:'grid'},{id:'funds',label:'Fund library',icon:'funds'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'rolling',label:'Rolling returns',icon:'rolling'},{id:'anchors',label:'Anchor dates',icon:'calendar'},{id:'taxonomy',label:'Classifications',icon:'layers'},{id:'quality',label:'Data quality',icon:'shield'}]
-const primaryNav=['returns','history','rolling','peers','funds','updates'].map(id=>nav.find(item=>item.id===id))
-const moreNav=nav.filter(item=>!primaryNav.includes(item))
+const primaryNav=['returns','peers','funds'].map(id=>nav.find(item=>item.id===id))
+const navigationGroups=[
+  {label:'Research',ids:['returns','history','rolling','peers','funds','overview']},
+  {label:'Data & settings',ids:['updates','quality','anchors','taxonomy']}
+].map(group=>({label:group.label,items:group.ids.map(id=>nav.find(item=>item.id===id))}))
 const page=ref(location.hash?'returns':'home'),bootstrap=ref(null),error=ref(''),refreshing=ref(false),fundId=ref(null),toast=ref(''),mobileNav=ref(false),returnsPeer=ref(null)
 const navRegion=ref(null), menuTrigger=ref(null)
 const motionKey='navigator.pauseBackgroundMotion'
@@ -83,21 +86,24 @@ onUnmounted(()=>{
       </a>
       <nav ref="navRegion" class="mast-nav" aria-label="Main navigation">
         <a v-for="item in primaryNav" :key="item.id" class="mast-link" :href="'#'+item.id"
-           :aria-current="page===item.id?'page':undefined" @click="mobileNav=false"><Icon :name="item.icon" :size="17" />{{ item.label }}</a>
-        <button ref="menuTrigger" class="mast-menu" :class="{secondaryPage:moreNav.includes(current)}"
+           :aria-current="page===item.id?'page':undefined" @click="mobileNav=false">{{ item.label }}</a>
+        <button ref="menuTrigger" class="mast-menu" :class="{secondaryPage:!primaryNav.includes(current)}"
                 :aria-expanded="mobileNav" aria-controls="workspace-links" @click="mobileNav=!mobileNav">
-          <span class="mast-wide">{{ moreNav.includes(current)?current.label:'More' }}</span>
+          <span class="mast-wide">More</span>
           <span class="mast-small">Menu</span>
           <Icon name="chevron" :size="14" />
         </button>
         <span v-if="highlight" aria-hidden="true" class="nav-indicator" :style="highlight"></span>
         <div v-show="mobileNav" id="workspace-links">
           <BrandPair class="compact menu-brand" />
-          <a v-for="item in [...primaryNav,...moreNav]" :key="item.id" :href="'#'+item.id"
-             :class="{primaryLink:primaryNav.includes(item)}" :aria-current="page===item.id?'page':undefined"
-             @click="mobileNav=false">
-            <Icon :name="item.icon" :size="16" />{{ item.label }}
-          </a>
+          <div v-for="group in navigationGroups" :key="group.label" class="link-group">
+            <strong>{{ group.label }}</strong>
+            <a v-for="item in group.items" :key="item.id" :href="'#'+item.id"
+               :class="{primaryLink:primaryNav.includes(item)}" :aria-current="page===item.id?'page':undefined"
+               @click="mobileNav=false">
+              <Icon :name="item.icon" :size="16" />{{ item.label }}
+            </a>
+          </div>
           <button type="button" class="motion-toggle" @click="toggleMotion">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path v-if="motionPaused" d="M4 2l10 6-10 6Z"/>
@@ -112,7 +118,7 @@ onUnmounted(()=>{
           {{ key.toUpperCase() }} <strong>{{ formatDate(bootstrap['latest_'+key+'_date'],true) }}</strong>
         </span>
         <button :disabled="refreshing" @click="refresh" aria-label="Refresh workspace" title="Refresh workspace">
-          <Icon name="refresh" :size="16" /><span>{{ refreshing?'Refreshing…':'Refresh' }}</span>
+          <Icon name="refresh" :size="16" />
         </button>
       </div>
     </header>
@@ -154,14 +160,17 @@ onUnmounted(()=>{
 .loading-state .opening-brand { display:flex; justify-content:center; margin-bottom:30px }
 .loading-state .opening-brand img { width:145px }
 .mast-footer img { width:132px }
-@media(max-width:1400px) {
-  .masthead { gap:12px }
-  .mast-brand { gap:6px; font-size:18px }
-  .mast-link { padding-inline:6px }
-}
-@media(max-width:1190px) {
-  .mast-link, .mast-menu { font-size:13px; padding-inline:5px }
-  .mast-brand svg { width:32px; height:32px }
+.link-group strong { display:block; color:var(--subtle); padding:8px 10px 4px; font-size:11px; text-transform:uppercase; letter-spacing:.09em }
+.link-group + .link-group { border-top:1px solid var(--line); margin-top:4px }
+#workspace-links .link-group a { padding:8px 10px }
+@media(min-width:1061px) {
+  .masthead { gap:clamp(30px,4vw,72px) }
+  .mast-brand { font-size:19px; gap:8px }
+  .mast-brand svg { width:35px; height:35px }
+  .mast-nav { gap:6px }
+  .mast-link, .mast-menu { padding-inline:clamp(12px,1.25vw,22px); font-size:15px }
+  .mast-dates { gap:18px }
+  .mast-dates button { border:0; padding:8px }
 }
 @media(max-width:1060px) {
   #workspace-links .menu-brand { display:flex; justify-content:center; padding:6px 0 12px; border-bottom:1px solid var(--line) }
