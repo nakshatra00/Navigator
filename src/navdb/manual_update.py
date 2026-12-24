@@ -1,0 +1,158 @@
+"""One serialized, independently committed AMFI import per request."""
+from __future__ import annotations
+
+import json
+import os
+import uuid
+import zipfile
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
+
+from .backfill_ter_universe import import_month, matching_indexes
+from .collect import NAV_BASE, fetch, history_url, months, ter_url
+from .core import now
+from .ingest import ingest_nav
+from .parsers import expense_rows, nav_rows
+
+
+def india_today():
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+
+
+class Busy(ValueError):
+    pass
+
+
+@contextmanager
+def update_lock(root, run_id):
+    path = root / 'data/manual_update.lock'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        stream = path.open('x')
+    except FileExistsError:
+        raise Busy('Another update is running. Check Update History before retrying.') from None
+    try:
+        with stream:
+            stream.write(f'{os.getpid()} {run_id}\n')
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def upload_window(kind, path):
+    today = india_today().isoformat()
+    days = set()
+    if kind == 'nav':
+        for row in nav_rows(path):
+            if 'error' in row or not row['name'] or not row['amc'] or not row['category']:
+                raise ValueError(f"Invalid AMFI NAV row {row['row']}. Use the original NAVAll.txt.")
+            days.add(row['date'])
+    else:
+        with zipfile.ZipFile(path) as archive:
+            if sum(item.file_size for item in archive.infolist()) > 256 * 1024**2:
+                raise ValueError('Expanded Excel file exceeds 256 MB.')
+        for _, day, record in expense_rows(path):
+            if not any(k.startswith('Direct Plan - ') and 'Total TER' in k for k in record):
+                raise ValueError('Missing Direct Plan Total TER column.')
+            days.add(day)
+    if not days or max(days) > today:
+        raise ValueError('No dated rows found or report contains a future date.')
+    if kind == 'ter' and min(days)[:7] != max(days)[:7]:
+        raise ValueError('Select one monthly AMFI TER workbook.')
+    return min(days), max(days)
+
+
+def update(conn, root, start=None, end=None, *, kind='all', upload=None):
+    if kind not in ('all','nav','ter') or (upload is not None and kind == 'all'):
+        raise ValueError('Choose NAV or TER for an upload.')
+    end_day = date.fromisoformat(end) if end else india_today()
+    if end_day > india_today():
+        raise ValueError('End date cannot be in the future in India.')
+    start_day = date.fromisoformat(start) if start else end_day - timedelta(days=13)
+    if start_day > end_day or (end_day-start_day).days > 89:
+        raise ValueError('Choose an inclusive date range of at most 90 days.')
+    start, end = start_day.isoformat(), end_day.isoformat()
+    run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
+    raw = root / 'data/raw/manual_updates' / run_id
+    report = root / 'reports/manual_updates' / f'{run_id}.json'
+    result = dict(run_id=run_id, started_at=now(), start=start, end=end, sources=[], errors=[],
+                  nav={}, ter={}, kind=kind, mode='upload' if upload is not None else 'download',
+                  failed=[], status='running', summary={})
+
+    def save(stage):
+        result.update(stage=stage, updated_at=now())
+        temp = report.with_suffix('.tmp')
+        temp.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding='utf8')
+        temp.replace(report)
+
+    def acquire(name, url):
+        save(f'Downloading {name}')
+        path = raw / name
+        print(result['stage'], flush=True)
+        fetch(url, path)
+        result['sources'].append(dict(name=name, url=url, path=path.relative_to(root).as_posix(), downloaded=True))
+        return path
+
+    with update_lock(root, run_id):
+        raw.mkdir(parents=True)
+        report.parent.mkdir(parents=True, exist_ok=True)
+        save('Preparing update')
+        for source in (('nav','ter') if kind == 'all' else (kind,)):
+            try:
+                if upload is not None:
+                    save('Checking ' + source.upper())
+                    path = raw / ('NAVAll.txt' if source == 'nav' else 'TER.xlsx')
+                    path.write_bytes(upload)
+                    start, end = upload_window(source, path)
+                    result.update(start=start, end=end)
+                    result['sources'].append(dict(name=path.name, path=path.relative_to(root).as_posix()))
+                if source == 'nav':
+                    if upload is None:
+                        current = acquire('nav_current.txt', NAV_BASE + '/spages/NAVAll.txt')
+                        sources = []
+                        for n in (1,2,3):
+                            url = history_url(n, start, end)
+                            sources.append((n, acquire(f'nav_history_{n}.txt', url), url, 'nav_update'))
+                    else:
+                        current = path
+                        sources = [('snapshot', path, 'upload:NAVAll.txt', 'nav_update')]
+                    save('Importing NAV')
+                    stats = ingest_nav(conn, root, start, end, sources, current_path=current, commit=False)
+                    latest = stats.get('latest_accepted_date')
+                    if not latest:
+                        raise ValueError('No Direct-plan NAV values found.')
+                    conn.execute("""INSERT INTO settings(key,value) VALUES('latest_nav_date',?)
+                        ON CONFLICT(key) DO UPDATE SET value=max(value,excluded.value)""", (latest,))
+                    result['nav'] = stats
+                    rows = [stats]
+                else:
+                    indexes = matching_indexes(conn)
+                    monthly = {}
+                    for month in months(start, end):
+                        if upload is None:
+                            path = acquire(f'ter_{month}.xlsx', ter_url(month))
+                        save('Importing TER ' + month)
+                        monthly[month] = import_month(conn, root, month, path, indexes, start=start, end=end,
+                            source_kind='expense_update', commit=False)
+                    rows = list(monthly.values())
+                    if not any(row.get('latest_matched_date') for row in rows):
+                        raise ValueError('No matching Direct-plan TER rows. Check the workbook and NAV coverage.')
+                    result['ter'] = monthly
+                conn.commit()
+                added = sum(row.get('inserted', 0) for row in rows)
+                result['summary'][source] = dict(added=added,
+                    latest=max(row.get('latest_accepted_date') or row.get('latest_matched_date') or '' for row in rows),
+                    skipped=sum(row.get('source_rows', 0) for row in rows)-added,
+                    conflicts=sum(row.get('conflicts', 0) for row in rows),
+                    unmatched=sum(row.get('unmapped_rows', 0) for row in rows),
+                    invalid=sum(row.get('invalid_rows', 0) for row in rows))
+            except Exception as exc:
+                conn.rollback()
+                result[source] = {}
+                result['failed'].append(source)
+                result['errors'].append(f'{source.upper()}: {exc}')
+            save('Checked ' + source.upper())
+        result.update(status='partial' if result['errors'] else 'finished', finished_at=now(),
+                      report=report.relative_to(root).as_posix())
+        save('Complete')
+        return result

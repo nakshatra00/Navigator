@@ -1,0 +1,12 @@
+{
+  "name": "nav-office",
+  "private": true,
+  "scripts": {
+    "setup": "node office.mjs setup",
+    "backend": "node office.mjs backend",
+    "serve": "node office.mjs serve",
+    "update": "node office.mjs update",
+    "transfer": "node office.mjs transfer",
+    "verify": "node office.mjs verify"
+  }
+}
