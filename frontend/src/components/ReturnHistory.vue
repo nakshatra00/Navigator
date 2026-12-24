@@ -1,4 +1,5 @@
 <script setup>
+import Icon from './Icon.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, formatDate, queryString } from '../api.js'
 import TableExport from './TableExport.vue'
@@ -114,7 +115,7 @@ onMounted(async()=>{try{saved.value=await api('/anchor-dates');await run(true)}c
 </script>
 <template>
   <section class="history-panel" aria-label="Daily returns history" data-csv-scope>
-    <div class="history-intro"><div><h2>Choose your analysis</h2><p>{{ daily?'See each day’s change between the latest two published NAVs.':rolling?'Pick a rolling period and end-date range, then select a metric and funds.':'Pick a fixed start date and date range, then select a metric and funds below.' }}</p></div><a v-if="!rolling" href="#anchors">Manage anchor dates →</a></div>
+    <div class="history-intro"><div><h2>Choose your analysis</h2><p>{{ daily?'See each day’s change between the latest two published NAVs.':rolling?'Pick a rolling period and end-date range, then select a metric and funds.':'Pick a fixed start date and date range, then select a metric and funds below.' }}</p></div><a v-if="!rolling" href="#anchors">Manage anchor dates<Icon class="next-icon" name="arrow" :size="16" /></a></div>
     <form @submit.prevent="run(false)"><fieldset class="history-controls" :disabled="busy">
       <label v-if="rolling&&!daily">Rolling period<select v-model="rollingPeriod" aria-label="Rolling period"><option v-for="p in ['1D','1W','2W','1M','2M','3M','6M','1Y','3Y','5Y']" :key="p" :value="p">{{ p }}</option><option value="CUSTOM">Custom days</option></select></label>
       <label v-if="rolling&&rollingPeriod==='CUSTOM'">Number of days<input v-model.number="rollingDays" type="number" min="1" max="36500" required /></label>
@@ -130,7 +131,7 @@ onMounted(async()=>{try{saved.value=await api('/anchor-dates');await run(true)}c
     <p v-if="busy" class="history-hint" role="status">{{ progress||'Preparing history…' }}</p>
     <template v-if="result">
       <div class="history-result-head"><div><strong>{{ daily?'Daily NAV change (1D)':rolling?`Rolling ${result.rolling_period==='CUSTOM'?`${result.rolling_days} days`:result.rolling_period}`:`Start date: ${formatDate(result.anchor_date)}` }}</strong><span> · {{ formatDate(result.start_date) }} – {{ formatDate(result.end_date) }} · {{ result.days.length }} days</span><small class="history-cohort">{{ result.membership_as_of?`Peer members as of ${formatDate(result.membership_as_of)}, applied to all dates`:'Peer membership active on each date' }}</small><span v-if="dirty" class="sheet-dirty"> · Run again after changes</span></div><label>Metric<select v-model="metric" aria-label="History metric"><option v-for="m in availableMetrics" :key="m[0]" :value="m[0]">{{ m[1] }}</option></select></label><TableExport :filename="`${daily?'daily-returns':rolling?'rolling-returns':'returns-history'}-${metric}.csv`" scoped /></div>
-      <div v-if="noMemberDays" class="history-gap-notice"><span>No peer members were active on {{ noMemberDays }} of {{ records.length }} dates. Shaded areas have no comparison.</span><button v-if="rolling&&!result.membership_as_of" type="button" :disabled="busy" @click="useFixedMembership">Use members as of {{ formatDate(membershipDate) }} →</button></div>
+      <div v-if="noMemberDays" class="history-gap-notice"><span>No peer members were active on {{ noMemberDays }} of {{ records.length }} dates. Shaded areas have no comparison.</span><button v-if="rolling&&!result.membership_as_of" type="button" :disabled="busy" @click="useFixedMembership">Use members as of {{ formatDate(membershipDate) }}<Icon class="next-icon" name="arrow" :size="16" /></button></div>
       <div v-if="result.funds.length" class="history-fund-heading"><strong>Funds on graph</strong><span>{{ selected.length }} selected</span><button type="button" @click="selected=result.funds.map(f=>f.id)">Select all</button><button type="button" @click="selected=[]">Clear</button></div>
       <div v-if="result.funds.length" class="history-funds" aria-label="Funds to display"><label v-for="fund in result.funds" :key="fund.id"><input v-model="selected" type="checkbox" :value="fund.id" /><span :style="{background:color(fund.id)}"></span>{{ fund.name }}</label></div>
       <div class="reference-picker"><strong>Quartile reference lines</strong><template v-if="referenceSource"><label><input v-model="references" type="checkbox" value="q1" /> Q1</label><label><input v-model="references" type="checkbox" value="median" /> Q2 cutoff</label><small>Calculated from all eligible peer funds.</small></template><small v-else>Available for {{ oneYear?'1Y period':'annualised' }} net or gross returns.</small></div>

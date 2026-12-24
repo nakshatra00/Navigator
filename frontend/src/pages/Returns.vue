@@ -21,11 +21,10 @@ watch(()=>props.initialPeerId,value=>{if(value)selectedId.value=value})
 watch(()=>props.bootstrap,load)
 </script>
 <template>
-  <div class="returns-title"><div><p class="section-kicker">PERFORMANCE</p><h1>Returns comparison</h1><p>Compare funds across your selected anchor dates.</p></div><span class="returns-badge">DIRECT · GROWTH</span></div>
+  <div class="page-heading"><div><h1>Returns comparison</h1></div><div class="heading-tools"><span class="pill">Direct Growth</span><a class="sheet-link" href="#history">View returns history<Icon class="next-icon" name="arrow" :size="16" /></a></div></div>
   <div v-if="error" class="error-banner" role="alert">{{ error }}<button class="text-button" @click="load">Retry</button></div>
   <section v-if="activePeers.length" class="returns-sheet">
-    <div class="sheet-peer"><label>Peer set<select v-model="selectedId" aria-label="Select peer set"><option v-for="peer in activePeers" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select></label><span v-if="selected" class="sheet-category">{{ selected.subcategory }}</span><button class="sheet-link" @click="emit('managePeer',Number(selectedId))">Manage funds →</button></div>
-    <div class="history-tabs"><a href="#history">View daily returns history and graphs →</a></div>
+    <div class="sheet-peer"><label>Peer set<select v-model="selectedId" aria-label="Select peer set"><option v-for="peer in activePeers" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select></label><span v-if="selected" class="sheet-category">{{ selected.subcategory }}</span><button class="sheet-link" @click="emit('managePeer',Number(selectedId))">Manage funds<Icon class="next-icon" name="arrow" :size="16" /></button></div>
     <PeerComparison v-if="selected" :key="selected.id" :peer-id="selected.id" :bootstrap="bootstrap" @notify="emit('notify',$event)" />
   </section>
   <section v-else class="panel empty-workspace"><h2>{{ loading?'Loading peer sets…':'Create a peer set to compare returns.' }}</h2><button class="button primary" @click="emit('navigate','peers')">Open peer sets</button></section>

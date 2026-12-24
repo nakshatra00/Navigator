@@ -66,10 +66,10 @@ function describe(item) {
 
 <template>
   <section class="updates">
-    <div class="topline">
+    <div class="page-heading">
       <div>
         <h1>Data Update</h1>
-        <p>Download the last 14 days of NAV and TER from AMFI for everyone in this workspace.</p>
+        <p>Refresh 14 days of AMFI data for everyone in this workspace.</p>
       </div>
       <button class="button primary" :disabled="busy || !!offline" @click="run('all')">
         {{ busy ? 'Updating…' : 'Update Latest' }}
@@ -121,14 +121,14 @@ function describe(item) {
 </template>
 
 <style scoped>
-.updates{max-width:1100px;margin:12px auto 50px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.updates{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .topline,header,.fileline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-h1{margin-bottom:6px}
-header{justify-content:flex-start;margin-bottom:18px}
-header span,p,small{color:#6d6262;font-size:13px}
+
+header{justify-content:flex-start;margin-bottom:12px}
+header span,p,small{color:var(--subtle);font-size:13px}
 .source-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}
-article{background:white;border:1px solid var(--line);border-radius:14px;padding:22px;min-width:0}
-.date{display:block;font-size:24px;line-height:1.4;padding:2px 0 18px;border-bottom:1px solid var(--line);margin-bottom:16px}
+article{background:white;border:1px solid var(--line);border-radius:var(--radius);padding:var(--inset);min-width:0}
+.date{display:block;font-size:24px;line-height:1.4;padding:2px 0 12px;border-bottom:1px solid var(--line);margin-bottom:12px}
 label{display:block;font-size:13px;font-weight:600;margin-bottom:8px}
 input{min-width:0;flex:1 1 195px;max-width:100%;padding:8px;font-size:12px}
 input::file-selector-button{border:0;border-radius:5px;padding:5px 9px;background:#f5eded;color:var(--green);cursor:pointer}

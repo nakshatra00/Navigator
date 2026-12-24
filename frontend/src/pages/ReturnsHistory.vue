@@ -1,4 +1,5 @@
 <script setup>
+import Icon from '../components/Icon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
 import ReturnHistory from '../components/ReturnHistory.vue'
@@ -13,10 +14,10 @@ onMounted(load)
 watch(()=>props.bootstrap,load)
 </script>
 <template>
-  <div class="returns-title"><div><p class="section-kicker">PERFORMANCE OVER TIME</p><h1>{{ mode==='rolling'?'Rolling returns':'Returns history' }}</h1><p>{{ mode==='rolling'?'Track returns, ranks and quartile gaps over moving periods.':'Chart daily changes, rolling periods or returns from a fixed start date.' }}</p></div><a class="sheet-link" href="#returns">← Back to comparison</a></div>
+  <div class="page-heading"><div><h1>{{ mode==='rolling'?'Rolling returns':'Returns history' }}</h1></div><a class="sheet-link" href="#returns"><Icon class="back-icon" name="arrow" :size="16" />Back to comparison</a></div>
   <div v-if="error" class="error-banner" role="alert">{{ error }}<button class="text-button" @click="load">Retry</button></div>
   <section v-if="active.length" class="returns-sheet">
-    <div class="sheet-peer"><label>Peer set<select v-model="selectedId" aria-label="Select peer set"><option v-for="peer in active" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select></label><span v-if="selected" class="sheet-category">{{ selected.subcategory }}</span><button class="sheet-link" @click="emit('managePeer',Number(selectedId))">Manage funds →</button></div>
+    <div class="sheet-peer"><label>Peer set<select v-model="selectedId" aria-label="Select peer set"><option v-for="peer in active" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select></label><span v-if="selected" class="sheet-category">{{ selected.subcategory }}</span><button class="sheet-link" @click="emit('managePeer',Number(selectedId))">Manage funds<Icon class="next-icon" name="arrow" :size="16" /></button></div>
     <div v-if="mode!=='rolling'" class="history-mode" aria-label="History calculation type"><span>Show</span><div class="basis-toggle"><button type="button" :class="{active:historyMode==='daily'}" :aria-pressed="historyMode==='daily'" @click="historyMode='daily'">Daily change</button><button type="button" :class="{active:historyMode==='rolling'}" :aria-pressed="historyMode==='rolling'" @click="historyMode='rolling'">Rolling period</button><button type="button" :class="{active:historyMode==='anchor'}" :aria-pressed="historyMode==='anchor'" @click="historyMode='anchor'">Fixed start date</button></div></div>
     <ReturnHistory v-if="selected" :key="`${selected.id}-${historyMode}`" :peer-id="selected.id" :bootstrap="bootstrap" :mode="historyMode" />
   </section>

@@ -20,7 +20,7 @@ watch(page, load)
 onMounted(load); onUnmounted(() => { clearTimeout(timer); request++ })
 </script>
 <template>
-  <div class="page-title"><div><span class="eyebrow">THE COMPLETE IMPORTED UNIVERSE</span><h1>Fund library<span class="title-dot">.</span></h1><p>Explore Direct plans. Keep Growth and IDCW observations distinct.</p></div><span class="pill large-pill"><Icon name="funds" :size="17" />{{ bootstrap.stats.funds.toLocaleString('en-IN') }} funds</span></div>
+  <div class="page-heading"><div><h1>Fund library</h1></div><span class="pill large-pill"><Icon name="funds" :size="17" />{{ bootstrap.stats.funds.toLocaleString('en-IN') }} funds</span></div>
   <section class="panel library-panel"><div class="filter-bar"><label class="search-box"><Icon name="search" :size="18" /><input v-model="search" type="search" placeholder="Search by fund name or AMFI code" aria-label="Search funds" /></label><select v-model="amc" aria-label="Filter by AMC"><option value="">All fund houses</option><option v-for="a in bootstrap.amcs" :key="a.id" :value="a.id">{{ a.name }}</option></select><select v-model="sub" aria-label="Filter by subcategory"><option value="">All subcategories</option><optgroup v-for="c in bootstrap.categories.filter(c=>!c.archived)" :key="c.id" :label="c.name"><option v-for="s in bootstrap.subcategories.filter(s=>s.category_id===c.id&&!s.archived)" :key="s.id" :value="s.id">{{ s.name }}</option></optgroup></select></div>
     <div class="error-banner" v-if="error" role="alert">{{ error }}<button class="text-button" @click="load">Retry</button></div>
     <div class="results-heading"><span>{{ data.total.toLocaleString('en-IN') }} matching funds</span><span class="muted">NAV column uses the selected Growth representative</span></div>

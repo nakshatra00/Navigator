@@ -1,4 +1,5 @@
 <script setup>
+import Icon from '../components/Icon.vue'
 import { computed, onMounted, ref } from 'vue'
 import { api, formatDate } from '../api.js'
 import { PRESETS, loadSelection, saveSelection } from '../anchorSelection.js'
@@ -35,7 +36,7 @@ async function archive(anchor){
 onMounted(load)
 </script>
 <template>
-  <div class="returns-title"><div><p class="section-kicker">COMPARISON SETTINGS</p><h1>Anchor dates</h1><p>Choose the periods and fixed dates to use in Returns.</p></div><button class="sheet-primary" @click="emit('navigate','returns')">View returns →</button></div>
+  <div class="page-heading"><div><h1>Anchor dates</h1></div><button class="sheet-primary" @click="emit('navigate','returns')">View returns<Icon class="next-icon" name="arrow" :size="16" /></button></div>
   <div v-if="error" class="sheet-error" role="alert">{{ error }}</div>
   <section class="anchor-page">
     <div class="anchor-section-head"><div><h2>Standard periods</h2><p>These dates move with the comparison end date.</p></div><span>{{ count }} selected</span></div>
