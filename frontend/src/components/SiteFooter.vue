@@ -15,11 +15,6 @@ import CompanyLogo from './CompanyLogo.vue'
 .company { width:96px; height:auto; flex:none }
 .rule { width:1px; height:30px; background:#ffffff66 }
 strong { font-weight:600; letter-spacing:.03em }
-/* A gold highlight crosses the words, then rests. Both ends of the loop are plain white. */
-@media(prefers-reduced-motion:no-preference) {
-  strong { color:transparent; background:linear-gradient(100deg,white 42%,#ffc03d 48% 52%,white 58%) 100% 0/300% 100%; background-clip:text; animation:highlight 7s ease-in-out infinite }
-}
-@keyframes highlight { 50%, 100% { background-position:0 0 } }
 .more { margin-left:auto; color:#ffe2de }
 @media(max-width:540px) { .site-footer { gap:8px 11px; font-size:12px } .company { width:84px } .more { margin-left:0; width:100% } }
 </style>
