@@ -616,3 +616,16 @@ th[aria-sort=ascending] .sort-header span::before, th[aria-sort=descending] .sor
 .top-layout .anchor-card.selected strong { color: var(--wine-dark); }
 .top-layout .collection-item.active .collection-icon { color: var(--bronze); }
 .top-layout .modal-actions .button.primary:is(.danger,.danger-text) { color: white; background: var(--wine); border-color: var(--wine); }
+/* Quiet page furniture: a slim bar on top, plain titles, wine only for the main action. */
+.masthead { min-height: 56px; }
+.top-layout main { padding-top: 20px; }
+.page-heading::before, .page-heading::after { content: none; }
+.top-layout .page-heading :is(h1, h1 + p, .pill, .sheet-link) { color: var(--ink); }
+.top-layout .page-heading h1 { font-size: 25px; }
+.top-layout .page-heading h1 + p { color: var(--subtle); }
+.top-layout .page-heading .pill { background: white; border-color: var(--line); }
+.top-layout .page-heading .sheet-link { color: var(--wine); background: white; border-color: var(--field-border); }
+.top-layout .page-heading .sheet-link:hover { background: var(--surface); }
+.top-layout :is(.button.primary,.sheet-primary):not(:disabled) { background: var(--wine); color: white; border-color: var(--wine); box-shadow: none; }
+.top-layout :is(.button.primary,.sheet-primary):not(:disabled):hover { background: var(--wine-dark); color: white; border-color: var(--wine-dark); }
+.mast-dates > span { display: flex; gap: 5px; align-items: baseline; }

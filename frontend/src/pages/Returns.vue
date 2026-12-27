@@ -1,11 +1,10 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
-import Icon from '../components/Icon.vue'
 import PeerComparison from '../components/PeerComparison.vue'
 
 const props=defineProps({bootstrap:Object,initialPeerId:Number})
-const emit=defineEmits(['navigate','notify','managePeer'])
+const emit=defineEmits(['navigate','notify','managePeer','openFund','choose'])
 const peers=ref([]),selectedId=ref(props.initialPeerId||Number(props.bootstrap.settings.banking_comparison_peer_id)||''),error=ref(''),loading=ref(true)
 const activePeers=computed(()=>peers.value.filter(p=>!p.archived&&!p.category_archived&&!p.subcategory_archived))
 const selected=computed(()=>activePeers.value.find(p=>p.id===Number(selectedId.value)))
@@ -17,15 +16,21 @@ async function load(){
   }catch(e){error.value=e.message}finally{loading.value=false}
 }
 onMounted(load)
+watch(selectedId,id=>{if(id)emit('choose',Number(id))})
 watch(()=>props.initialPeerId,value=>{if(value)selectedId.value=value})
 watch(()=>props.bootstrap,load)
 </script>
 <template>
-  <div class="page-heading"><div><h1>Returns comparison</h1></div><div class="heading-tools"><span class="pill">Direct Growth</span><a class="sheet-link" href="#history">View returns history<Icon class="next-icon" name="arrow" :size="16" /></a></div></div>
+  <h1 class="sr-only">Returns</h1>
   <div v-if="error" class="error-banner" role="alert">{{ error }}<button class="text-button" @click="load">Retry</button></div>
-  <section v-if="activePeers.length" class="returns-sheet">
-    <div class="sheet-peer"><label>Peer set<select v-model="selectedId" aria-label="Select peer set"><option v-for="peer in activePeers" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select></label><span v-if="selected" class="sheet-category">{{ selected.subcategory }}</span><button class="sheet-link" @click="emit('managePeer',Number(selectedId))">Manage funds<Icon class="next-icon" name="arrow" :size="16" /></button></div>
-    <PeerComparison v-if="selected" :key="selected.id" :peer-id="selected.id" :bootstrap="bootstrap" @notify="emit('notify',$event)" />
-  </section>
-  <section v-else class="panel empty-workspace"><h2>{{ loading?'Loading peer sets…':'Create a peer set to compare returns.' }}</h2><button class="button primary" @click="emit('navigate','peers')">Open peer sets</button></section>
+  <PeerComparison v-if="selected" :key="selected.id" :peer-id="selected.id" :bootstrap="bootstrap" @notify="emit('notify',$event)" @manage-peer="emit('managePeer',$event)" @open-fund="emit('openFund',$event)">
+    <select v-model="selectedId" class="peer-title" aria-label="Peer set"><option v-for="peer in activePeers" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select>
+  </PeerComparison>
+  <section v-else-if="!error" class="panel empty-workspace"><h2>{{ loading?'Loading peer sets…':'Create a peer set to compare returns.' }}</h2><button v-if="!loading" class="button primary" @click="emit('navigate','peers')">Open peer sets</button></section>
 </template>
+<style scoped>
+/* The peer set is the page title and the way to change it. */
+.top-layout .peer-title { field-sizing:content; width:auto; max-width:100%; border:0; background-color:transparent; font-size:25px; font-weight:600; letter-spacing:-.4px; padding:2px 4px 2px 0; cursor:pointer }
+.top-layout .peer-title:hover { color:var(--wine) }
+.peer-title option { font-size:15px; letter-spacing:0 }
+</style>

@@ -15,7 +15,7 @@ import AnchorDates from './pages/AnchorDates.vue'
 import ReturnsHistory from './pages/ReturnsHistory.vue'
 import Updates from './pages/Updates.vue'
 const nav=[{id:'updates',label:'Data Update',icon:'refresh'},{id:'overview',label:'Overview',icon:'grid'},{id:'funds',label:'Fund library',icon:'funds'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'rolling',label:'Rolling returns',icon:'rolling'},{id:'anchors',label:'Anchor dates',icon:'calendar'},{id:'taxonomy',label:'Classifications',icon:'layers'},{id:'quality',label:'Data quality',icon:'shield'}]
-const primaryNav=['returns','peers','funds'].map(id=>nav.find(item=>item.id===id))
+const primaryNav=['returns','history','peers','funds'].map(id=>nav.find(item=>item.id===id))
 const navigationGroups=[
   {label:'Research',ids:['returns','history','rolling','peers','funds','overview']},
   {label:'Data & settings',ids:['updates','quality','anchors','taxonomy']}
@@ -71,8 +71,7 @@ onUnmounted(()=>{
   <Landing v-if="page==='home'" :paused="motionPaused" @toggle="toggleMotion" />
   <div v-show="page!=='home'" class="app-shell top-layout" :class="{'motion-paused':motionPaused}"><a href="#main-content" class="skip-link" @click.prevent="$refs.content.focus()">Skip to content</a>
     <header class="masthead">
-      <a class="mast-brand" href="#" aria-label="ABSLAMC and NAVigator home">
-        <span class="amc-name">ABSLAMC <i aria-hidden="true">&times;</i></span>
+      <a class="mast-brand" href="#" aria-label="NAVigator home">
         <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
           <circle cx="19" cy="21" r="14" stroke="currentColor" stroke-opacity=".7" stroke-width="1.5"/>
           <path d="M19 7v3m0 22v3M5 21h3m22 0h3" stroke="currentColor" stroke-width="1.5"/>
@@ -134,9 +133,9 @@ onUnmounted(()=>{
         <Overview v-if="page==='overview'" :bootstrap="bootstrap" @navigate="navigate" />
         <Funds v-else-if="page==='funds'" :bootstrap="bootstrap" @open-fund="fundId=$event" />
         <Peers v-else-if="page==='peers'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @changed="refresh" @notify="notify" @open-fund="fundId=$event" @open-returns="returnsPeer=$event;navigate('returns')" />
-        <Returns v-else-if="page==='returns'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" @notify="notify" />
-        <ReturnsHistory v-else-if="page==='history'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" />
-        <ReturnsHistory v-else-if="page==='rolling'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" mode="rolling" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" />
+        <Returns v-else-if="page==='returns'" @choose="returnsPeer=$event" @open-fund="fundId=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" @notify="notify" />
+        <ReturnsHistory v-else-if="page==='history'" @choose="returnsPeer=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" />
+        <ReturnsHistory v-else-if="page==='rolling'" @choose="returnsPeer=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" mode="rolling" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" />
         <AnchorDates v-else-if="page==='anchors'" @navigate="navigate" @notify="notify" />
         <Taxonomy v-else-if="page==='taxonomy'" :bootstrap="bootstrap" @changed="refresh" @notify="notify" />
         <Updates v-else-if="page==='updates'" :bootstrap="bootstrap" @changed="refresh" />
@@ -154,8 +153,6 @@ onUnmounted(()=>{
 </template>
 
 <style scoped>
-.amc-name { display:inline-flex; align-items:center; gap:10px; font-size: .85em; letter-spacing:.02em }
-.amc-name i { font-style:normal; font-weight:300; font-size:1.35em; color:var(--gold) }
 #workspace-links .menu-brand { display:none }
 .loading-state .opening-brand { display:flex; justify-content:center; margin-bottom:30px }
 .loading-state .opening-brand img { width:145px }
@@ -176,8 +173,7 @@ onUnmounted(()=>{
   #workspace-links .menu-brand { display:flex; justify-content:center; padding:6px 0 12px; border-bottom:1px solid var(--line) }
 }
 @media(max-width:540px) {
-  .amc-name { display:none }
-  .masthead { gap:4px }
+    .masthead { gap:4px }
   .mast-brand { font-size:15px; gap:4px }
   .mast-footer { font-size:12px }
   .mast-footer img { width:110px }

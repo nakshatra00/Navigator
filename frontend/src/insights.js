@@ -10,4 +10,11 @@ export function thresholdBasis(metric,oneYear){
   if(metric===(oneYear?'estimated_gross_period_return_pct':'estimated_gross_return_pct'))return 'gross_thresholds'
   return null
 }
+// The gap to Q1 is always shown for your fund; Q2 and Q3 only when it is below them.
+export function ownFundGaps(period,basis){
+  if(!period)return []
+  const prefix=basis==='gross'?'gross_':''
+  return [['q1','q1'],['q2','median'],['q3','q3']].map(([key,field])=>({key,value:period[`${prefix}gap_to_${field}_pp`]??null}))
+    .filter(gap=>gap.key==='q1'||(gap.value!=null&&gap.value<=-0.005))
+}
 export function thresholdValues(days,source,key){return days.map(d=>d?.[source]?.[key]??null)}

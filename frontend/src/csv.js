@@ -30,7 +30,7 @@ export function tableRows(table){
     if(row.hasAttribute?.('data-csv-ignore'))continue
     if(row.querySelector('.table-empty'))continue
     const cells=[...row.children]
-    result.push(included.map(({i})=>cells[i]?.innerText.replace(/\s+/g,' ').trim()||''))
+    result.push(included.map(({i})=>(cells[i]?.getAttribute?.('data-csv-value')||cells[i]?.innerText||'').replace(/\s+/g,' ').trim()))
   }
   return result
 }

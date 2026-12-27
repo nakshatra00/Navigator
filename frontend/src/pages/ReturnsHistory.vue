@@ -4,13 +4,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../api.js'
 import ReturnHistory from '../components/ReturnHistory.vue'
 const props=defineProps({bootstrap:Object,initialPeerId:Number,mode:{type:String,default:'anchor'}})
-const emit=defineEmits(['navigate','managePeer'])
+const emit=defineEmits(['navigate','managePeer','choose'])
 const historyMode=ref(props.mode==='rolling'?'rolling':'daily')
 const peers=ref([]),selectedId=ref(props.initialPeerId||Number(props.bootstrap.settings.banking_comparison_peer_id)||''),error=ref(''),loading=ref(true)
 const active=computed(()=>peers.value.filter(p=>!p.archived&&!p.category_archived&&!p.subcategory_archived))
 const selected=computed(()=>active.value.find(p=>p.id===Number(selectedId.value)))
 async function load(){loading.value=true;error.value='';try{peers.value=await api(`/peers?as_of=${props.bootstrap.today}`);if(!selected.value)selectedId.value=active.value[0]?.id||''}catch(e){error.value=e.message}finally{loading.value=false}}
 onMounted(load)
+watch(selectedId,id=>{if(id)emit('choose',Number(id))})
 watch(()=>props.bootstrap,load)
 </script>
 <template>

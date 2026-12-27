@@ -1,75 +1,88 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, formatDate, queryString } from '../api.js'
 import { PRESETS, loadSelection, saveSelection, savedKey, anchorLabel } from '../anchorSelection.js'
 import TableExport from './TableExport.vue'
 import Modal from './Modal.vue'
-import { freshness } from '../insights.js'
+import { freshness, ownFundGaps } from '../insights.js'
 import { sortFunds } from '../sorting.js'
 
-const props=defineProps({peerId:Number,bootstrap:Object,membershipRevision:{type:Number,default:0}})
-const emit=defineEmits(['notify'])
-const endDate=ref(props.bootstrap.latest_nav_date || props.bootstrap.settings.end)
-const membershipMode=ref('today'),membershipDate=ref(props.bootstrap.today)
-const effectiveMembershipDate=computed(()=>membershipMode.value==='today'?props.bootstrap.today:membershipMode.value==='custom'?membershipDate.value:null)
-const initialSelection=loadSelection()
-const chosen=ref(initialSelection.presets), selectedSaved=ref(initialSelection.saved), savedAnchors=ref([]), customDate=ref(''), result=ref(null), viewMode=ref('single'),viewIndex=ref(0)
-const snapshots=ref([]),selectedSnapshot=ref(''),error=ref(''),busy=ref(false),dirty=ref(false),savedLabel=ref(''),basis=ref('gross')
-const freshnessData=ref({}),freshnessError=ref(false),inspection=ref(null)
-const sorting=ref(null)
-let freshnessRequest=0
-const options=[...PRESETS,'CUSTOM']
+const props=defineProps({peerId:Number,bootstrap:Object})
+const emit=defineEmits(['notify','managePeer','openFund'])
+const today=props.bootstrap.today, latest=()=>props.bootstrap.latest_nav_date||props.bootstrap.settings.end
+const endDate=ref(latest()),membershipMode=ref('today'),membershipDate=ref(today)
+const selection=ref(loadSelection()),savedAnchors=ref([]),customDate=ref('')
+const result=ref(null),viewMode=ref('single'),viewIndex=ref(0),basis=ref('gross')
+const snapshots=ref([]),selectedSnapshot=ref(''),error=ref(''),busy=ref(false),stale=ref(false)
+const freshnessData=ref({}),freshnessError=ref(false),inspection=ref(null),sorting=ref(null),root=ref(null)
+let freshnessRequest=0,runRequest=0,timer
 const currentVersion='simple-annualised-ter-gross-ranked-quartiles-v5'
 const historical=computed(()=>result.value && result.value.calculation_version!==currentVersion)
-const groups=[
-  {key:'netPeriod',label:'Net · actual period',tone:'net'},
-  {key:'netAnnual',label:'Net · annualised',tone:'net'},
-  {key:'grossPeriod',label:'Gross · actual period',tone:'gross'},
-  {key:'grossAnnual',label:'Gross · annualised',tone:'gross'},
-  {key:'rank',label:'Rank',tone:'rank'},
-  {key:'q1',label:'Distance to Q1',tone:'gap'},
-  {key:'q2',label:'Distance to Q2',tone:'gap'},
-  {key:'q3',label:'Distance to Q3',tone:'gap'},
-  {key:'q4',label:'Distance to Q4',tone:'gap'},
-]
-const allGroups=[...groups.slice(0,4),{key:'netRank',label:'Net rank',tone:'rank'},{key:'grossRank',label:'Gross rank',tone:'rank'},...groups.slice(5)]
-const selectedMetrics=ref(allGroups.map(g=>g.key))
+const isGap=key=>/^q[1-4]$/.test(key)
+
+// Measures follow the Net/Gross switch. "other" ones show the basis that is switched off.
+const measures=computed(()=>{
+  const on=basis.value,off=on==='gross'?'net':'gross',name=off==='net'?'Net':'Gross'
+  return [
+    {key:'annual',source:`${on}Annual`,label:'Annualised'},{key:'period',source:`${on}Period`,label:'Actual period'},
+    {key:'rank',source:`${on}Rank`,label:'Rank'},
+    ...[1,2,3,4].map(n=>({key:`q${n}`,source:`q${n}`,label:`vs Q${n}`})),
+    {key:'otherAnnual',source:`${off}Annual`,label:`${name} annualised`},{key:'otherPeriod',source:`${off}Period`,label:`${name} actual period`},
+    {key:'otherRank',source:`${off}Rank`,label:`${name} rank`},
+  ]
+})
+const measureKey='navigator.returnColumns'
+const shown=ref({single:['annual','period','q1','q2','q3'],all:['annual']})
+try{const saved=JSON.parse(localStorage.getItem(measureKey));for(const mode of ['single','all'])if(Array.isArray(saved?.[mode])&&saved[mode].length)shown.value[mode]=saved[mode]}catch{/* Use the standard columns. */}
+watch(shown,value=>{try{localStorage.setItem(measureKey,JSON.stringify(value))}catch{/* Keep this session's choice. */}},{deep:true})
+// One period always starts with Rank, so it is not offered as an extra column there.
+const choices=computed(()=>measures.value.filter(m=>viewMode.value==='all'||m.key!=='rank'))
+const visibleGroups=computed(()=>choices.value.filter(m=>shown.value[viewMode.value].includes(m.key)))
+const rankGroup=computed(()=>measures.value.find(m=>m.key==='rank'))
 const visibleAnchors=computed(()=>{const all=(result.value?.anchors||[]).map((anchor,index)=>({anchor,index}));return viewMode.value==='single'?[all[viewIndex.value]||all[0]].filter(Boolean):all})
-const visibleGroups=computed(()=>viewMode.value==='single'?groups:allGroups.filter(g=>selectedMetrics.value.includes(g.key)))
 const columns=computed(()=>visibleGroups.value.flatMap(group=>visibleAnchors.value.map(({anchor,index},position)=>({group,anchor,index,position,key:`${group.key}-${index}`}))))
+const isOwn=fund=>fund.fund_name.toLowerCase().includes('aditya birla')
+const rankCol=computed(()=>({group:rankGroup.value,anchor:result.value?.anchors[viewIndex.value],index:viewIndex.value,key:'rank-single'}))
 const funds=computed(()=>{
   const list=result.value?.funds||[],sort=sorting.value
-  if(!sort)return [...list].sort((a,b)=>Number(b.fund_name.toLowerCase().includes('aditya birla'))-Number(a.fund_name.toLowerCase().includes('aditya birla')))
-  if(sort.key==='fund')return sortFunds(list,f=>f.fund_name,sort.direction)
-  const group=visibleGroups.value.find(g=>g.key===sort.key)
-  return group?sortFunds(list,f=>cellValue(f,{group,index:sort.index}),sort.direction):[...list]
+  if(sort&&sort.key!=='fund'){const group=measures.value.find(m=>m.key===sort.key);return sortFunds(list,f=>cellValue(f,{group,index:sort.index}),sort.direction)}
+  const byName=sortFunds(list,f=>f.fund_name,sort?.direction||'asc')
+  if(sort)return byName
+  return viewMode.value==='single'?sortFunds(byName,f=>cellValue(f,rankCol.value)):byName.sort((a,b)=>isOwn(b)-isOwn(a))
 })
-const ownFund=computed(()=>(result.value?.funds||[]).find(f=>f.fund_name.toLowerCase().includes('aditya birla')))
-const ownIndex=computed(()=>Math.min(viewIndex.value,Math.max(0,(result.value?.anchors.length||1)-1)))
-const ownPeriod=computed(()=>ownFund.value?.periods[ownIndex.value])
-const inspect=computed(()=>{if(!inspection.value)return null;const fund=funds.value.find(f=>f.fund_id===inspection.value.fundId),col=columns.value.find(c=>c.key===inspection.value.colKey);return fund&&col?{fund,col,period:fund.periods[col.index]}:null})
+const anchor=computed(()=>result.value?.anchors[viewIndex.value])
+const ownFund=computed(()=>(result.value?.funds||[]).find(isOwn))
+const ownPeriod=computed(()=>ownFund.value?.periods[viewIndex.value])
+const ownGaps=computed(()=>ownFundGaps(ownPeriod.value,basis.value))
+const eligible=computed(()=>(basis.value==='gross'?result.value?.gross_thresholds:result.value?.thresholds)?.[viewIndex.value]?.eligible_funds)
+const memberNote=computed(()=>{const r=result.value;return !r||r.membership_as_of===today?'':r.membership_as_of?`Peer set as of ${formatDate(r.membership_as_of)}`:'Peer set on the return date'})
+const inspect=computed(()=>{
+  if(!inspection.value)return null
+  const fund=funds.value.find(f=>f.fund_id===inspection.value.fundId),col=[rankCol.value,...columns.value].find(c=>c.key===inspection.value.colKey)
+  return fund&&col?{fund,col,period:fund.periods[col.index]}:null
+})
 async function loadFreshness(comparison){
   const current=++freshnessRequest;freshnessData.value={};freshnessError.value=false
   if(!comparison?.funds.length||selectedSnapshot.value)return
   try{const data=await api(`/freshness?${queryString({fund_ids:comparison.funds.map(f=>f.fund_id).join(','),as_of:comparison.end_date})}`);if(current===freshnessRequest)freshnessData.value=Object.fromEntries(data.funds.map(f=>[f.fund_id,f]))}
   catch{if(current===freshnessRequest)freshnessError.value=true}
 }
-watch(result,comparison=>{inspection.value=null;sorting.value=null;loadFreshness(comparison)})
-watch(viewIndex,index=>{if(viewMode.value==='single'&&sorting.value&&sorting.value.key!=='fund')sorting.value={...sorting.value,index}})
-watch(viewMode,()=>{sorting.value=null;inspection.value=null})
-watch(selectedMetrics,()=>{sorting.value=null;inspection.value=null})
-watch(basis,()=>{if(sorting.value&&['rank','q1','q2','q3','q4'].includes(sorting.value.key))sorting.value=null})
+watch(result,comparison=>{inspection.value=null;loadFreshness(comparison)})
+watch([viewMode,shown],()=>{sorting.value=null;inspection.value=null},{deep:true})
+watch(viewIndex,index=>{inspection.value=null;if(sorting.value&&sorting.value.key!=='fund')sorting.value={...sorting.value,index}})
 function sortBy(key,index=0){
   const previous=sorting.value,same=previous?.key===key&&(key==='fund'||previous.index===index)
-  sorting.value={key,index,direction:same?(previous.direction==='asc'?'desc':'asc'):(key==='fund'||['rank','netRank','grossRank'].includes(key)?'asc':'desc')}
+  sorting.value={key,index,direction:same?(previous.direction==='asc'?'desc':'asc'):(key==='fund'||key.toLowerCase().endsWith('rank')?'asc':'desc')}
 }
-function sorted(key,index=0){return sorting.value?.key===key&&(key==='fund'||sorting.value.index===index)}
-function sortMark(key,index=0){return sorted(key,index)?(sorting.value.direction==='asc'?'↑':'↓'):'↕'}
-function ariaSort(key,index=0){return sorted(key,index)?(sorting.value.direction==='asc'?'ascending':'descending'):undefined}
+function ariaSort(key,index=0){
+  const s=sorting.value
+  if(!s)return viewMode.value==='single'&&key==='rank'?'ascending':undefined
+  return s.key===key&&(key==='fund'||s.index===index)?`${s.direction}ending`:undefined
+}
 function elapsed(period){return period?.start_nav&&period?.end_nav ? Math.round((Date.parse(`${period.end_nav.valuation_date}T00:00:00Z`)-Date.parse(`${period.start_nav.valuation_date}T00:00:00Z`))/86400000) : null}
 function navGap(fund,col){
   const days=elapsed(fund.periods[col.index])
-  return col.anchor.key==='1D'&&['netPeriod','netAnnual','grossPeriod','grossAnnual'].includes(col.group.key)&&days>1?days:null
+  return col.anchor.key==='1D'&&['netPeriod','netAnnual','grossPeriod','grossAnnual'].includes(col.group.source)&&days>1?days:null
 }
 function actual(period){
   if(period.period_return_pct!=null)return period.period_return_pct
@@ -77,7 +90,7 @@ function actual(period){
   return period.annualised_return_pct!=null&&a>0&&b>0?(b/a-1)*100:null
 }
 function cellValue(fund,col){
-  const p=fund.periods[col.index],key=col.group.key
+  const p=fund.periods[col.index],key=col.group.source
   if(!p)return null
   if(key==='netAnnual')return p.annualised_return_pct
   if(key==='netPeriod')return actual(p)
@@ -87,28 +100,16 @@ function cellValue(fund,col){
     const days=elapsed(p),net=actual(p)
     return result.value?.calculation_version?.startsWith('simple-annualised')&&p.average_ter_pct!=null&&net!=null&&days>0 ? net+p.average_ter_pct*days/365 : null
   }
-  if(key==='rank'||key==='netRank'||key==='grossRank')return p[key==='grossRank'||(key==='rank'&&basis.value==='gross')?'gross_rank':'rank']
+  if(key==='netRank'||key==='grossRank')return p[key==='grossRank'?'gross_rank':'rank']
   const suffix=key==='q2'?'median':key
   return p[`${basis.value==='gross'?'gross_':''}gap_to_${suffix}_pp`]
 }
 function cutoff(col){
-  if(!col.group.key.startsWith('q'))return null
+  if(!isGap(col.group.key))return null
   const t=(basis.value==='gross'?result.value?.gross_thresholds:result.value?.thresholds)?.[col.index]
   return t?.[col.group.key==='q2'?'median':col.group.key] ?? null
 }
-function value(v,key){if(v==null)return '—';if(['rank','netRank','grossRank'].includes(key))return String(v);const shown=Math.abs(v)<0.005?0:v;return `${key.startsWith('q')&&shown>0?'+':''}${shown.toFixed(2)}${key.startsWith('q')?' pp':'%'}`}
-function heat(fund,col){
-  const v=cellValue(fund,col),key=col.group.key
-  if(v==null)return 'empty'
-  if(key.startsWith('q'))return Math.abs(v)<0.005?'neutral':v>0?'good':'poor'
-  const values=funds.value.map(f=>cellValue(f,col)).filter(x=>x!=null)
-  if(values.length<2)return 'neutral'
-  const lo=Math.min(...values),hi=Math.max(...values)
-  if(hi===lo)return 'neutral'
-  const relative=['rank','netRank','grossRank'].includes(key)?(hi-v)/(hi-lo):(v-lo)/(hi-lo)
-  return relative>=2/3?'good':relative<=1/3?'poor':'neutral'
-}
-const endDates=computed(()=>[...new Set((result.value?.funds||[]).map(f=>f.periods[0]?.end_nav?.valuation_date).filter(Boolean))].sort())
+function value(v,key){if(v==null)return '—';if(key==='rank')return String(v);const shown=Math.abs(v)<0.005?0:v;return `${isGap(key)&&shown>0?'+':''}${shown.toFixed(2)}${isGap(key)?'':'%'}`}
 function cellTitle(fund,col){
   const p=fund.periods[col.index]
   if(!p)return ''
@@ -119,84 +120,240 @@ function cellTitle(fund,col){
 function checkFresh(fund,kind){const data=freshnessData.value[fund.fund_id];if(kind==='ter'&&data?.ter_conflict)return {state:'missing',label:'Conflicting disclosures'};return freshness(data?.[`${kind}_date`],result.value.end_date)}
 function fmtPct(v){return v==null?'—':`${v.toFixed(4)}%`}
 function gapExplanation(p,col){
-  if(!col.group.key.startsWith('q'))return null
+  if(!isGap(col.group.key))return null
   const t=(basis.value==='gross'?result.value?.gross_thresholds:result.value?.thresholds)?.[col.index],key=col.group.key==='q2'?'median':col.group.key
   const val=p?.[basis.value==='gross'?'estimated_gross_return_pct':'annualised_return_pct'],cut=t?.[key],rank=t?.cutoff_ranks?.[key]
-  return val==null||cut==null?null:`${fmtPct(val)} − ${col.group.key.toUpperCase()} rank ${rank??'—'} (${fmtPct(cut)}) = ${value(val-cut,col.group.key)}`
+  return val==null||cut==null?null:`${fmtPct(val)} − ${col.group.key.toUpperCase()} rank ${rank??'—'} (${fmtPct(cut)}) = ${value(val-cut,col.group.key)} pp`
 }
-function persistSelection(){saveSelection({presets:chosen.value.filter(p=>p!=='CUSTOM'),saved:selectedSaved.value})}
-function toggle(period){const i=chosen.value.indexOf(period);if(i>=0)chosen.value.splice(i,1);else chosen.value.push(period);dirty.value=true;persistSelection()}
-function toggleSaved(id){const i=selectedSaved.value.indexOf(id);if(i>=0)selectedSaved.value.splice(i,1);else selectedSaved.value.push(id);dirty.value=true;persistSelection()}
-async function loadAnchors(){savedAnchors.value=await api('/anchor-dates')}
-watch([endDate,customDate,membershipMode,membershipDate],()=>{if(result.value)dirty.value=true})
+// Only problems are shown in the table. The dates themselves are in the tooltip and the fund's profile.
+function dataProblems(fund){
+  const data=freshnessData.value[fund.fund_id]
+  if(!data)return []
+  return ['nav','ter'].map(kind=>[kind.toUpperCase(),checkFresh(fund,kind)]).filter(([,f])=>f.state!=='current').map(([kind,f])=>`${kind} ${f.label.toLowerCase()}`)
+}
+function fundTitle(fund){
+  const data=freshnessData.value[fund.fund_id]
+  return [`AMFI code ${fund.amfi_code||'unavailable'}`,data&&`NAV ${data.nav_date?formatDate(data.nav_date):'unavailable'}`,data&&`TER ${data.ter_date?formatDate(data.ter_date):'unavailable'}`].filter(Boolean).join(' · ')
+}
+const endDates=computed(()=>[...new Set((result.value?.funds||[]).map(f=>f.periods[0]?.end_nav?.valuation_date).filter(Boolean))].sort())
+const tone=v=>v==null||Math.abs(v)<0.005?'':v>0?'up':'down'
+function csvLabel(col){
+  const {key,label}=col.group,basisName=isGap(key)?` ${basis.value.toUpperCase()} (pp)`:key.startsWith('other')?'':` ${basis.value.toUpperCase()}`
+  return `${label}${basisName} · ${anchorLabel(col.anchor.key)} ${col.anchor.anchor_date}${cutoff(col)!=null?` Cutoff ${cutoff(col).toFixed(2)}%`:''}`
+}
+function pick(index){viewMode.value='single';viewIndex.value=index}
+function toggleSaved(id){
+  const list=selection.value.saved,i=list.indexOf(id)
+  if(i>=0)list.splice(i,1);else list.push(id)
+  saveSelection(selection.value);const added=savedAnchors.value.find(a=>i<0&&a.id===id);run(added&&savedKey(added))
+}
+const validDate=date=>/^20\d\d-/.test(date||'')
+// Date boxes report each part as it is typed, so wait for a whole date.
+function changed(show){clearTimeout(timer);timer=setTimeout(()=>{if(validDate(endDate.value)&&(membershipMode.value!=='custom'||validDate(membershipDate.value))&&(!customDate.value||validDate(customDate.value)))run(show)},500)}
+async function loadSnapshots(){try{snapshots.value=await api(`/peers/${props.peerId}/comparisons`)}catch(e){error.value=e.message}}
+async function run(show){
+  const current=++runRequest,wanted=typeof show==='string'?show:result.value?.anchors[viewIndex.value]?.key
+  const saved=savedAnchors.value.filter(a=>selection.value.saved.includes(a.id))
+  const periods=PRESETS.filter(p=>selection.value.presets.includes(p))
+  if(!periods.length&&!saved.length&&!customDate.value)periods.push(...PRESETS)
+  if(periods.length+saved.length+(customDate.value?1:0)>20){error.value='Choose at most 20 periods and dates.';return}
+  busy.value=true;error.value=''
+  try{
+    if(customDate.value)periods.push('CUSTOM')
+    const presets=periods.length?await api(`/returns/anchors?${queryString({end_date:endDate.value,periods:periods.join(','),custom:customDate.value})}`):[]
+    const anchors=[...presets,...saved.map(a=>({key:savedKey(a),anchor_date:a.anchor_date}))]
+    const membership=membershipMode.value==='today'?today:membershipMode.value==='custom'?membershipDate.value:null
+    const next=await api(`/peers/${props.peerId}/comparisons/calculate`,{method:'POST',body:{end_date:endDate.value,anchors,membership_as_of:membership}})
+    if(current!==runRequest)return
+    selectedSnapshot.value='';result.value=next;stale.value=false
+    viewIndex.value=Math.max(0,next.anchors.findIndex(a=>a.key===wanted))
+    if(typeof show==='string')viewMode.value='single'
+  }catch(e){if(current===runRequest){error.value=e.message;stale.value=Boolean(result.value)}}finally{if(current===runRequest)busy.value=false}
+}
+async function save(){
+  if(!result.value||busy.value||stale.value||selectedSnapshot.value)return
+  busy.value=true;error.value=''
+  try{await api(`/peers/${props.peerId}/comparisons`,{method:'POST',body:{end_date:result.value.end_date,anchors:result.value.anchors,membership_as_of:result.value.membership_as_of||null,expected_signature:result.value.signature}});await loadSnapshots();emit('notify','Snapshot saved.')}
+  catch(e){error.value=e.message}finally{busy.value=false}
+}
+async function openSnapshot(event){
+  const id=event.target.value;event.target.value=''
+  if(!id)return
+  clearTimeout(timer);const current=++runRequest;busy.value=true;error.value=''
+  try{
+    const saved=await api(`/peers/${props.peerId}/comparisons/${id}`)
+    if(current!==runRequest)return
+    selectedSnapshot.value=String(saved.id);viewIndex.value=0;result.value=saved.result;stale.value=false
+    if(!saved.result.gross_thresholds)basis.value='net'
+    closeMenus()
+  }catch(e){if(current===runRequest)error.value=e.message}finally{if(current===runRequest)busy.value=false}
+}
+function snapshotMethod(version){return version===currentVersion?'Q1–Q4':version?.includes('ranked')?'Ranked · earlier':version?.startsWith('annualised-actual')?'Compounded · earlier':'Earlier method'}
+function closeMenus(event){
+  if(event?.type==='keydown'&&event.key!=='Escape')return
+  for(const menu of root.value?.querySelectorAll('details.menu[open]')||[])if(!event||event.type==='keydown'||!menu.contains(event.target)){
+    menu.open=false
+    if(event?.type==='keydown')menu.querySelector('summary').focus()
+  }
+}
 watch(()=>props.bootstrap.latest_nav_date,(next,previous)=>{
   if(next&&next!==previous&&!selectedSnapshot.value&&endDate.value===(previous||props.bootstrap.settings.end)){endDate.value=next;run()}
 })
-async function loadSnapshots(){try{snapshots.value=await api(`/peers/${props.peerId}/comparisons`)}catch(e){error.value=e.message}}
-async function run(){
-  const selected=savedAnchors.value.filter(a=>selectedSaved.value.includes(a.id))
-  if(!chosen.value.length&&!selected.length){error.value='Choose at least one anchor period or saved date.';return}
-  if(chosen.value.length+selected.length>20){error.value='Choose at most 20 anchor dates.';return}
-  if(chosen.value.includes('CUSTOM')&&!customDate.value){error.value='Choose a custom anchor date.';return}
-  if(membershipMode.value==='custom'&&!membershipDate.value){error.value='Choose a date for the peer group.';return}
-  busy.value=true;error.value=''
-  try{
-    const ordered=options.filter(p=>chosen.value.includes(p))
-    const presets=ordered.length?await api(`/returns/anchors?${queryString({end_date:endDate.value,periods:ordered.join(','),custom:ordered.includes('CUSTOM')?customDate.value:''})}`):[]
-    const anchors=[...presets,...selected.map(a=>({key:savedKey(a),anchor_date:a.anchor_date}))]
-    result.value=await api(`/peers/${props.peerId}/comparisons/calculate`,{method:'POST',body:{end_date:endDate.value,anchors,membership_as_of:effectiveMembershipDate.value}})
-    viewIndex.value=0;dirty.value=false;savedLabel.value='';selectedSnapshot.value=''
-  }catch(e){error.value=e.message}finally{busy.value=false}
-}
-async function save(){
-  if(!result.value||dirty.value||historical.value)return
-  busy.value=true;error.value=''
-  try{const saved=await api(`/peers/${props.peerId}/comparisons`,{method:'POST',body:{end_date:result.value.end_date,anchors:result.value.anchors,membership_as_of:result.value.membership_as_of||null,expected_signature:result.value.signature}});selectedSnapshot.value=String(saved.id);savedLabel.value=`Snapshot #${saved.id}`;await loadSnapshots();emit('notify','Comparison saved.')}
-  catch(e){error.value=e.message}finally{busy.value=false}
-}
-async function openSnapshot(){
-  if(!selectedSnapshot.value)return
-  busy.value=true;error.value=''
-  try{
-    const saved=await api(`/peers/${props.peerId}/comparisons/${selectedSnapshot.value}`)
-    endDate.value=saved.result.end_date;membershipMode.value=saved.result.membership_as_of?(saved.result.membership_as_of===props.bootstrap.today?'today':'custom'):'historical';membershipDate.value=saved.result.membership_as_of||props.bootstrap.today;chosen.value=saved.result.anchors.map(a=>a.key).filter(k=>options.includes(k));selectedSaved.value=saved.result.anchors.map(a=>/^@(\d+):/.exec(a.key)).filter(Boolean).map(m=>Number(m[1]));customDate.value=saved.result.anchors.find(a=>a.key==='CUSTOM')?.anchor_date||'';viewIndex.value=0
-    result.value=saved.result;if(!saved.result.gross_thresholds)basis.value='net';savedLabel.value=`Snapshot #${saved.id}`;await Promise.resolve();dirty.value=false
-  }catch(e){error.value=e.message}finally{busy.value=false}
-}
-function snapshotMethod(version){return version===currentVersion?'Q1–Q4':version?.includes('ranked')?'Ranked · earlier':version?.startsWith('annualised-actual')?'Compounded · earlier':'Earlier method'}
-onMounted(async()=>{try{await loadAnchors();loadSnapshots();await run()}catch(e){error.value=e.message}})
-watch(()=>props.peerId,()=>{result.value=null;selectedSnapshot.value='';loadSnapshots();run()})
-watch(()=>props.membershipRevision,()=>{if(selectedSnapshot.value)return;if(dirty.value){dirty.value=true;return}run()})
+onMounted(async()=>{
+  document.addEventListener('pointerdown',closeMenus);document.addEventListener('keydown',closeMenus)
+  try{savedAnchors.value=await api('/anchor-dates');loadSnapshots();await run()}catch(e){error.value=e.message}
+})
+onUnmounted(()=>{clearTimeout(timer);document.removeEventListener('pointerdown',closeMenus);document.removeEventListener('keydown',closeMenus)})
 </script>
 
 <template>
-  <section class="sheet-comparison" aria-label="Peer return comparison" data-csv-scope>
-    <div class="sheet-controls">
-      <label>Returns as of<input v-model="endDate" type="date" /></label>
-      <div class="anchor-picker"><span>Compare from <a href="#anchors">Manage dates</a></span><div class="anchor-buttons"><button v-for="period in options" :key="period" type="button" :class="{active:chosen.includes(period)}" :aria-pressed="chosen.includes(period)" @click="toggle(period)">{{ period==='CUSTOM'?'Custom':period }}</button><button v-for="anchor in savedAnchors" :key="anchor.id" type="button" :class="{active:selectedSaved.includes(anchor.id)}" :aria-pressed="selectedSaved.includes(anchor.id)" @click="toggleSaved(anchor.id)">{{ anchor.name }}</button></div></div>
-      <label v-if="chosen.includes('CUSTOM')">Compare from date<input v-model="customDate" type="date" :max="endDate" /></label>
-      <button class="sheet-primary" :aria-busy="busy" :disabled="busy||!endDate" @click="run">{{ busy?'Calculating…':'Calculate' }}</button>
-    </div>
-    <div class="comparison-context">
-      <details class="peer-settings"><summary>Peer group settings · {{ membershipMode==='today'?'today’s group':membershipMode==='historical'?'group on return date':`group as of ${formatDate(membershipDate)}` }}</summary><div class="peer-settings-content"><label>Which funds should be compared?<select v-model="membershipMode" aria-label="Peer group selection"><option value="today">Use today’s peer group for all dates</option><option value="historical">Use the peer group on the return date</option><option value="custom">Use the peer group from a specific date</option></select></label><label v-if="membershipMode==='custom'">Use members as of<input v-model="membershipDate" type="date" aria-label="Use members as of" /></label><p>This selects the funds to compare; it does not change the return dates.</p></div></details>
-      <p v-if="result" class="comparison-membership">{{ viewMode==='single'&&result.anchors[viewIndex]?(result.anchors[viewIndex].key==='1D'?`1D returns to ${formatDate(result.end_date)} · using each fund’s last two published NAVs`:`Returns from ${formatDate(result.anchors[viewIndex].anchor_date)} to ${formatDate(result.end_date)}`):`Returns to ${formatDate(result.end_date)} from the selected dates` }} · {{ result.membership_as_of?`using peer-group members as of ${formatDate(result.membership_as_of)}`:'using peer-group members on the return date' }} · {{ result.memberships?.length||result.funds.length }} funds</p>
-    </div>
-    <div v-if="busy && !result" class="comparison-loader" role="status">
-      <span>Calculating returns&#8230;</span>
-      <i v-for="row in 4" :key="row" aria-hidden="true"></i>
-    </div>
-    <div v-if="error" class="sheet-error" role="alert">{{ error }}</div>
-    <template v-if="result">
-      <div class="sheet-toolbar"><div class="sheet-toolbar-left"><strong>{{ savedLabel||'Current comparison' }}</strong><span>as of {{ formatDate(result.end_date) }}</span><span v-if="dirty" class="sheet-dirty">Recalculate after changes</span><span v-else-if="historical" class="sheet-dirty">Earlier snapshot · original method</span></div><div class="sheet-toolbar-right"><div class="basis-toggle" aria-label="Comparison view"><button :aria-pressed="viewMode==='single'" :class="{active:viewMode==='single'}" @click="viewMode='single'">One anchor</button><button :aria-pressed="viewMode==='all'" :class="{active:viewMode==='all'}" @click="viewMode='all'">All anchors</button></div><details v-if="viewMode==='all'" class="metric-picker"><summary>Metrics <span>{{ selectedMetrics.length }} selected</span></summary><div class="metric-menu"><div class="metric-menu-head"><strong>Choose measures</strong><button type="button" @click="selectedMetrics=allGroups.map(g=>g.key)">Select all</button></div><label v-for="group in allGroups" :key="group.key"><input v-model="selectedMetrics" type="checkbox" :value="group.key" :disabled="selectedMetrics.length===1 && selectedMetrics.includes(group.key)" />{{ group.label }}<small v-if="group.tone==='gap'">{{ basis }}</small></label><p>Quartile distances use the selected Net or Gross basis.</p></div></details><select v-if="viewMode==='single'" v-model.number="viewIndex" aria-label="Choose displayed anchor"><option v-for="(anchor,i) in result.anchors" :key="i" :value="i">{{ anchorLabel(anchor.key) }} · {{ formatDate(anchor.anchor_date) }}</option></select><div class="basis-toggle" aria-label="Rank and gap basis"><button :aria-pressed="basis==='net'" :class="{active:basis==='net'}" @click="basis='net'">Net</button><button :aria-pressed="basis==='gross'" :class="{active:basis==='gross'}" :disabled="!result.gross_thresholds" @click="basis='gross'">Gross</button></div><TableExport filename="returns-comparison.csv" scoped /><details class="snapshot-options"><summary>Snapshots</summary><div><label>Open saved comparison<select v-model="selectedSnapshot" aria-label="Saved comparisons" @change="openSnapshot"><option value="">Saved comparisons</option><option v-for="s in snapshots" :key="s.id" :value="String(s.id)">#{{ s.id }} · {{ formatDate(s.end_date) }} · {{ snapshotMethod(s.calculation_version) }}</option></select></label><button class="sheet-save" :disabled="busy||dirty||historical" @click="save">Save snapshot</button></div></details></div></div>
-      <section v-if="ownFund&&ownPeriod" class="peer-insights" aria-label="Aditya Birla comparison summary"><div class="insights-intro"><small>YOUR FUND · {{ anchorLabel(result.anchors[ownIndex].key) }} · {{ basis.toUpperCase() }}</small><strong>{{ ownFund.fund_name }}</strong><span v-if="result.anchors[ownIndex].key==='1D' && ownPeriod.start_nav && ownPeriod.end_nav">Actual NAVs: {{ formatDate(ownPeriod.start_nav.valuation_date) }} – {{ formatDate(ownPeriod.end_nav.valuation_date) }} · {{ elapsed(ownPeriod) }} days</span><span v-else>{{ formatDate(result.anchors[ownIndex].anchor_date) }} – {{ formatDate(result.end_date) }}</span></div><div><small>Annualised return</small><strong>{{ value(ownPeriod[basis==='gross'?'estimated_gross_return_pct':'annualised_return_pct'],'netAnnual') }}</strong></div><div><small>Rank</small><strong>{{ value(ownPeriod[basis==='gross'?'gross_rank':'rank'],'rank') }} <em>of {{ (basis==='gross'?result.gross_thresholds:result.thresholds)?.[ownIndex]?.eligible_funds??'—' }} eligible</em></strong></div><div><small>Distance to Q1</small><strong>{{ value(ownPeriod[basis==='gross'?'gross_gap_to_q1_pp':'gap_to_q1_pp'],'q1') }}</strong></div></section>
-      <p class="freshness-note" v-if="!selectedSnapshot">NAV and TER dates are the latest saved disclosures on or before the return date. Values more than 7 calendar days old are flagged; a flag does not establish a missing publication. <span v-if="freshnessError">Freshness details could not be loaded.</span></p><p class="freshness-note" v-else>Saved snapshot: open a value to inspect the data recorded at the time.</p>
-      <p v-if="endDates.length>1" class="nav-gap-note"><strong>Different end dates:</strong> These funds' latest NAVs run from {{ formatDate(endDates[0]) }} to {{ formatDate(endDates.at(-1)) }}. For a like-for-like comparison, set the end date to {{ formatDate(endDates[0]) }} or earlier.</p>
-      <p v-if="visibleAnchors.some(({anchor})=>anchor.key==='1D')" class="nav-gap-note"><strong>1D returns:</strong> The previous published NAV may be several calendar days earlier. The day badge shows the actual gap; annualised return = full-period return × 365 ÷ actual days. Select a value for its NAV dates.</p><div class="sheet-scroll" tabindex="0" role="region" aria-label="Returns spreadsheet, scroll horizontally for all metrics">
-        <table class="returns-grid"><thead><tr><th rowspan="2" class="fund-column fund-head" :aria-sort="ariaSort('fund')" data-csv-label="Fund"><button type="button" class="sort-header fund-sort" :aria-label="`Sort by fund name ${sorted('fund')?sorting.direction:''}`" @click="sortBy('fund')">Fund <span aria-hidden="true">{{ sortMark('fund') }}</span></button><small>{{ result.funds.length }} funds</small></th><th v-for="group in visibleGroups" :key="group.key" :colspan="visibleAnchors.length" :class="['group-heading',group.tone]" :aria-sort="viewMode==='single'?ariaSort(group.key,visibleAnchors[0]?.index):undefined" :data-csv-label="`${group.label}${group.key==='rank'||group.tone==='gap'?' '+basis.toUpperCase():''}`"><button v-if="viewMode==='single'" type="button" class="sort-header" :aria-label="`Sort ${group.label}, ${anchorLabel(visibleAnchors[0]?.anchor.key)}, ${sorted(group.key,visibleAnchors[0]?.index)?sorting.direction:'unsorted'}`" @click="sortBy(group.key,visibleAnchors[0].index)">{{ group.label }} <span aria-hidden="true">{{ sortMark(group.key,visibleAnchors[0]?.index) }}</span></button><template v-else>{{ group.label }}</template><small v-if="group.key==='rank'||group.tone==='gap'">{{ basis }}</small></th></tr><tr><th v-for="col in columns" :key="col.key" :class="['period-heading',col.group.tone]" :aria-sort="viewMode==='all'?ariaSort(col.group.key,col.index):undefined" :title="`Anchor ${col.anchor.anchor_date}`" :data-csv-label="`${anchorLabel(col.anchor.key)} ${col.anchor.anchor_date}${cutoff(col)!=null?` Cutoff ${cutoff(col).toFixed(2)}%`:``}`"><button v-if="viewMode==='all'" type="button" class="sort-header" :aria-label="`Sort ${col.group.label}, ${anchorLabel(col.anchor.key)}, ${sorted(col.group.key,col.index)?sorting.direction:'unsorted'}`" @click="sortBy(col.group.key,col.index)">{{ anchorLabel(col.anchor.key) }} <span aria-hidden="true">{{ sortMark(col.group.key,col.index) }}</span></button><small v-if="cutoff(col)!=null">Cutoff {{ cutoff(col).toFixed(2) }}%</small><small v-else-if="viewMode==='all'">{{ formatDate(col.anchor.anchor_date,true) }}</small></th></tr></thead><tbody><tr v-for="fund in funds" :key="fund.fund_id" :class="{'own-row':fund.fund_name.toLowerCase().includes('aditya birla')}"><th scope="row" class="fund-column fund-name"><span>{{ fund.fund_name }}</span><small>{{ fund.amfi_code||'No Direct Growth series' }} <b v-if="fund.fund_name.toLowerCase().includes('aditya birla')">YOUR FUND</b></small><small v-if="!selectedSnapshot&&freshnessData[fund.fund_id]" class="fund-freshness"><span :class="checkFresh(fund,'nav').state">NAV {{ freshnessData[fund.fund_id].nav_date?formatDate(freshnessData[fund.fund_id].nav_date,true):'unavailable' }}<template v-if="checkFresh(fund,'nav').state==='stale'"> · {{ checkFresh(fund,'nav').label }}</template></span><span :class="checkFresh(fund,'ter').state">TER {{ freshnessData[fund.fund_id].ter_date?formatDate(freshnessData[fund.fund_id].ter_date,true):'unavailable' }}<template v-if="checkFresh(fund,'ter').state==='stale'||freshnessData[fund.fund_id].ter_conflict"> · {{ checkFresh(fund,'ter').label }}</template></span></small></th><td v-for="col in columns" :key="col.key" :class="['data-cell',heat(fund,col),{'group-start':col.position===0}]" :title="cellTitle(fund,col)" :data-nav-gap="navGap(fund,col)?`${navGap(fund,col)}d`:null"><button type="button" class="comparison-value" :aria-label="`Inspect ${fund.fund_name}: ${col.group.label}, ${anchorLabel(col.anchor.key)}, ${value(cellValue(fund,col),col.group.key)}${navGap(fund,col)?`, ${navGap(fund,col)} calendar days between NAVs`:``}`" @click="inspection={fundId:fund.fund_id,colKey:col.key}">{{ value(cellValue(fund,col),col.group.key) }}</button></td></tr></tbody></table>
+  <section ref="root" class="returns" aria-label="Peer return comparison" data-csv-scope :aria-busy="busy">
+    <div class="headline">
+      <slot />
+      <span v-if="result" class="quiet">{{ result.funds.length }} funds</span>
+      <span v-if="memberNote" class="note-pill">{{ memberNote }}</span>
+      <div class="tools">
+        <div class="switch" role="group" aria-label="Net or gross returns"><button type="button" :aria-pressed="basis==='net'" @click="basis='net'">Net</button><button type="button" :aria-pressed="basis==='gross'" :disabled="Boolean(result)&&!result.gross_thresholds" @click="basis='gross'">Gross</button></div>
+        <label v-if="!selectedSnapshot" class="as-of">As of<input v-model="endDate" type="date" required @change="changed()" /></label>
+        <details class="menu"><summary>More</summary><div>
+          <fieldset><legend>Columns</legend><label v-for="m in choices" :key="m.key"><input v-model="shown[viewMode]" type="checkbox" :value="m.key" :disabled="shown[viewMode].length===1&&shown[viewMode].includes(m.key)" />{{ m.label }}</label></fieldset>
+          <label v-if="!selectedSnapshot" class="stack">Funds to compare<select v-model="membershipMode" @change="changed()"><option value="today">Today’s peer set</option><option value="historical">Peer set on the return date</option><option value="custom">Peer set on another date</option></select></label>
+          <label v-if="!selectedSnapshot&&membershipMode==='custom'" class="stack">Peer set date<input v-model="membershipDate" type="date" @change="changed()" /></label>
+          <label class="stack">Snapshots<select aria-label="Open a saved snapshot" :disabled="!snapshots.length" @change="openSnapshot"><option value="">{{ snapshots.length?'Open a snapshot…':'None saved yet' }}</option><option v-for="s in snapshots" :key="s.id" :value="String(s.id)">#{{ s.id }} · {{ formatDate(s.end_date) }} · {{ snapshotMethod(s.calculation_version) }}</option></select></label>
+          <div class="menu-actions"><button type="button" :disabled="!result||busy||stale||Boolean(selectedSnapshot)" @click="save">Save snapshot</button><TableExport filename="returns-comparison.csv" scoped /><button type="button" @click="emit('managePeer',peerId)">Manage funds</button></div>
+        </div></details>
       </div>
-      <Modal v-if="inspect" :title="inspect.fund.fund_name" :subtitle="`${inspect.col.group.label} · ${anchorLabel(inspect.col.anchor.key)}`" @close="inspection=null"><div class="comparison-detail"><p><b>Displayed:</b> {{ value(cellValue(inspect.fund,inspect.col),inspect.col.group.key) }}</p><p><b>Requested period:</b> {{ formatDate(inspect.col.anchor.anchor_date) }} → {{ formatDate(result.end_date) }}</p><p><b>Actual NAVs:</b> {{ formatDate(inspect.period?.start_nav?.valuation_date) }} ({{ inspect.period?.start_nav?.raw_value??'—' }}) → {{ formatDate(inspect.period?.end_nav?.valuation_date) }} ({{ inspect.period?.end_nav?.raw_value??'—' }}) · {{ elapsed(inspect.period)??'—' }} days</p><template v-if="inspect.period?.period_return_pct!=null"><p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ fmtPct(inspect.period.period_return_pct) }}</p><p v-if="!historical"><b>Net annualised:</b> {{ fmtPct(inspect.period.period_return_pct) }} × 365 ÷ {{ elapsed(inspect.period) }} days = {{ fmtPct(inspect.period.annualised_return_pct) }}</p></template><p v-if="inspect.period?.average_ter_pct!=null"><b>Calendar-weighted TER:</b> {{ fmtPct(inspect.period.average_ter_pct) }} · last used disclosure {{ formatDate(inspect.period.ter_coverage?.last_disclosure_date) }}</p><p v-if="!historical&&inspect.period?.estimated_gross_return_pct!=null"><b>Estimated gross annualised:</b> {{ fmtPct(inspect.period.annualised_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} = {{ fmtPct(inspect.period.estimated_gross_return_pct) }}</p><p v-if="!historical&&inspect.period?.estimated_gross_period_return_pct!=null"><b>Estimated gross period:</b> {{ fmtPct(inspect.period.period_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} × {{ elapsed(inspect.period) }} ÷ 365 = {{ fmtPct(inspect.period.estimated_gross_period_return_pct) }}</p><p v-if="gapExplanation(inspect.period,inspect.col)"><b>Quartile gap:</b> {{ gapExplanation(inspect.period,inspect.col) }}</p><p v-for="warning in [inspect.period?.unavailable_reason,inspect.period?.ter_unavailable_reason,...(inspect.period?.ter_coverage?.warnings||[])].filter(Boolean)" :key="warning" class="detail-warning">{{ warning }}</p><p v-if="historical" class="detail-warning">This snapshot uses an earlier calculation method; displayed values are the stored results.</p><p class="detail-note">Values are rounded for display. Select a different cell to inspect another fund or period.</p></div></Modal>
-      <div class="sheet-footer"><span>Click a column heading to sort · Scroll horizontally to see all measures</span><span>Ranks use annualised returns; quartile gaps use {{ basis }}. Q4 is the lowest eligible return.</span></div>
-      <details class="sheet-method"><summary>Calculation details and data gaps</summary><p>Net period return is NAV change. Annualised return uses simple annualisation: period return × 365 ÷ actual NAV days. Estimated gross annualised return adds the calendar-weighted average TER; gross period return adds TER × days ÷ 365. Missing TER stays unavailable. Hover over a cell for the actual NAV dates and data warnings.</p><p>Q1–Q3 use ranked cutoff positions rounded to the nearest rank, with halves rounded up. Q4 is the lowest eligible return. Gaps are fund return minus cutoff in percentage points. Ties share a rank. At least two funds are required for cutoff values.</p><p v-if="historical">Earlier snapshots preserve their original annualisation and quartile methods. Q4 and other values not stored in those snapshots remain unavailable; period returns may be derived from their stored NAVs and TER.</p></details>
+    </div>
+    <div v-if="error" class="sheet-error" role="alert">{{ error }}<template v-if="stale"> The table still shows the previous result.</template></div>
+    <div v-if="selectedSnapshot" class="snapshot-note" role="status"><span><b>Snapshot #{{ selectedSnapshot }}</b> as of {{ formatDate(result.end_date) }}<template v-if="historical">, calculated with an earlier method</template></span><button type="button" @click="run()">Back to current returns</button></div>
+    <div v-if="busy&&!result" class="comparison-loader" role="status"><span>Calculating returns…</span><i v-for="row in 4" :key="row" aria-hidden="true"></i></div>
+    <template v-if="result">
+      <div class="periods">
+        <div class="tabs" role="group" aria-label="Period"><button v-for="(a,i) in result.anchors" :key="a.key" type="button" :aria-pressed="viewMode==='single'&&viewIndex===i" :title="`From ${formatDate(a.anchor_date)}`" @click="pick(i)">{{ a.key==='CUSTOM'?formatDate(a.anchor_date):anchorLabel(a.key) }}</button><button type="button" :aria-pressed="viewMode==='all'" @click="viewMode='all'">All periods</button></div>
+        <details v-if="!selectedSnapshot" class="menu date-menu"><summary>+ Date</summary><div>
+          <label class="stack">Returns since<input v-model="customDate" type="date" :max="endDate" @change="changed('CUSTOM')" /></label>
+          <fieldset v-if="savedAnchors.length"><legend>Saved dates</legend><label v-for="a in savedAnchors" :key="a.id"><input type="checkbox" :checked="selection.saved.includes(a.id)" @change="toggleSaved(a.id)" />{{ a.name }}<small>{{ formatDate(a.anchor_date) }}</small></label></fieldset>
+          <a href="#anchors">Choose periods and saved dates</a>
+        </div></details>
+      </div>
+      <section v-if="viewMode==='single'&&ownFund&&ownPeriod" class="own" aria-label="Your fund">
+        <div><small>Your fund · {{ formatDate(ownPeriod.start_nav?.valuation_date||anchor.anchor_date) }} to {{ formatDate(ownPeriod.end_nav?.valuation_date||result.end_date) }}</small><strong>{{ ownFund.fund_name }}</strong><small v-if="ownPeriod.unavailable_reason">{{ ownPeriod.unavailable_reason }}</small></div>
+        <div><small>Rank</small><strong>{{ value(cellValue(ownFund,rankCol),'rank') }} <em v-if="eligible">of {{ eligible }}</em></strong></div>
+        <div><small>{{ basis==='gross'?'Gross':'Net' }} annualised</small><strong>{{ value(ownPeriod[basis==='gross'?'estimated_gross_return_pct':'annualised_return_pct'],'annual') }}</strong></div>
+        <div v-for="gap in ownGaps" :key="gap.key"><small>Gap to {{ gap.key.toUpperCase() }}</small><strong :class="tone(gap.value)">{{ value(gap.value,gap.key) }}<em v-if="gap.value!=null"> pp</em></strong></div>
+      </section>
+      <p v-else-if="viewMode==='single'" class="range">{{ formatDate(anchor?.anchor_date) }} to {{ formatDate(result.end_date) }}</p>
+      <p v-if="endDates.length>1" class="data-note"><b>Different end dates:</b> the latest NAVs run from {{ formatDate(endDates[0]) }} to {{ formatDate(endDates.at(-1)) }}. For a like-for-like comparison, set the date to {{ formatDate(endDates[0]) }} or earlier.</p>
+      <p v-if="freshnessError" class="data-note">The NAV and TER dates could not be checked.</p>
+      <div class="sheet" tabindex="0" role="region" aria-label="Returns table" :class="{busy}">
+        <table :class="viewMode">
+          <thead v-if="viewMode==='single'"><tr>
+            <th class="rank" :aria-sort="ariaSort('rank',viewIndex)" :data-csv-label="`Rank ${basis.toUpperCase()}`"><button type="button" class="sort" @click="sortBy('rank',viewIndex)">Rank</button></th>
+            <th class="fund" :aria-sort="ariaSort('fund')" data-csv-label="Fund"><button type="button" class="sort" @click="sortBy('fund')">Fund</button></th>
+            <th v-for="col in columns" :key="col.key" :aria-sort="ariaSort(col.group.key,col.index)" :data-csv-label="csvLabel(col)"><button type="button" class="sort" @click="sortBy(col.group.key,col.index)">{{ col.group.label }}<span v-if="cutoff(col)!=null">{{ cutoff(col).toFixed(2) }}%</span></button></th>
+          </tr></thead>
+          <thead v-else><tr><th rowspan="2" class="fund" :aria-sort="ariaSort('fund')" data-csv-label="Fund"><button type="button" class="sort" @click="sortBy('fund')">Fund</button></th><th v-for="group in visibleGroups" :key="group.key" :colspan="visibleAnchors.length" class="measure" data-csv-label="">{{ group.label }}</th></tr>
+            <tr><th v-for="col in columns" :key="col.key" :class="{first:col.position===0}" :aria-sort="ariaSort(col.group.key,col.index)" :data-csv-label="csvLabel(col)" :title="`From ${formatDate(col.anchor.anchor_date)}${cutoff(col)!=null?` · cutoff ${cutoff(col).toFixed(2)}%`:''}`"><button type="button" class="sort" @click="sortBy(col.group.key,col.index)">{{ col.anchor.key==='CUSTOM'?formatDate(col.anchor.anchor_date,true):anchorLabel(col.anchor.key) }}</button></th></tr></thead>
+          <tbody><tr v-for="fund in funds" :key="fund.fund_id" :class="{mine:isOwn(fund)}">
+            <td v-if="viewMode==='single'" class="rank"><button type="button" class="cell" @click="inspection={fundId:fund.fund_id,colKey:rankCol.key}">{{ value(cellValue(fund,rankCol),'rank') }}</button></td>
+            <th scope="row" class="fund" :data-csv-value="`${fund.fund_name}${fund.amfi_code?` (${fund.amfi_code})`:''}`"><button type="button" class="cell" :title="fundTitle(fund)" @click="emit('openFund',fund.fund_id)">{{ fund.fund_name }}</button><small v-for="problem in dataProblems(fund)" :key="problem">{{ problem }}</small></th>
+            <td v-for="col in columns" :key="col.key" :class="[isGap(col.group.key)&&tone(cellValue(fund,col)),{main:col.group.key==='annual'&&viewMode==='single',first:col.position===0}]" :title="cellTitle(fund,col)"><button type="button" class="cell" :data-days="navGap(fund,col)?`${navGap(fund,col)}d`:null" :aria-label="`${fund.fund_name}, ${col.group.label}, ${anchorLabel(col.anchor.key)}: ${value(cellValue(fund,col),col.group.key)}`" @click="inspection={fundId:fund.fund_id,colKey:col.key}">{{ value(cellValue(fund,col),col.group.key) }}</button></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Click any number to see its NAV dates and working, or a fund to see its profile. Ranks use annualised returns.</p><p v-if="visibleAnchors.some(a=>a.anchor.key==='1D')">1D compares each fund’s last two published NAVs. A small day count marks NAVs that are more than one day apart.</p><p>NAV and TER dates are the latest saved on or before the chosen date. A fund is marked when they are more than 7 days old.</p><p>Net period return is NAV change. Annualised return uses simple annualisation: period return × 365 ÷ actual NAV days. Estimated gross annualised return adds the calendar-weighted average TER; gross period return adds TER × days ÷ 365. Missing TER stays unavailable. Hover over a cell for the actual NAV dates and data warnings.</p><p>Q1–Q3 use ranked cutoff positions rounded to the nearest rank, with halves rounded up. Q4 is the lowest eligible return. Gaps are fund return minus cutoff in percentage points. Ties share a rank. At least two funds are required for cutoff values.</p><p v-if="historical">Earlier snapshots preserve their original annualisation and quartile methods. Q4 and other values not stored in those snapshots remain unavailable; period returns may be derived from their stored NAVs and TER.</p></details>
+      <Modal v-if="inspect" :title="inspect.fund.fund_name" :subtitle="`${inspect.col.group.label} · ${anchorLabel(inspect.col.anchor.key)}`" @close="inspection=null"><div class="comparison-detail"><p><b>Displayed:</b> {{ value(cellValue(inspect.fund,inspect.col),inspect.col.group.key) }}{{ isGap(inspect.col.group.key)?' pp':'' }}</p><p><b>Requested period:</b> {{ formatDate(inspect.col.anchor.anchor_date) }} → {{ formatDate(result.end_date) }}</p><p><b>Actual NAVs:</b> {{ formatDate(inspect.period?.start_nav?.valuation_date) }} ({{ inspect.period?.start_nav?.raw_value??'—' }}) → {{ formatDate(inspect.period?.end_nav?.valuation_date) }} ({{ inspect.period?.end_nav?.raw_value??'—' }}) · {{ elapsed(inspect.period)??'—' }} days</p><template v-if="inspect.period?.period_return_pct!=null"><p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ fmtPct(inspect.period.period_return_pct) }}</p><p v-if="!historical"><b>Net annualised:</b> {{ fmtPct(inspect.period.period_return_pct) }} × 365 ÷ {{ elapsed(inspect.period) }} days = {{ fmtPct(inspect.period.annualised_return_pct) }}</p></template><p v-if="inspect.period?.average_ter_pct!=null"><b>Calendar-weighted TER:</b> {{ fmtPct(inspect.period.average_ter_pct) }} · last used disclosure {{ formatDate(inspect.period.ter_coverage?.last_disclosure_date) }}</p><p v-if="!historical&&inspect.period?.estimated_gross_return_pct!=null"><b>Estimated gross annualised:</b> {{ fmtPct(inspect.period.annualised_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} = {{ fmtPct(inspect.period.estimated_gross_return_pct) }}</p><p v-if="!historical&&inspect.period?.estimated_gross_period_return_pct!=null"><b>Estimated gross period:</b> {{ fmtPct(inspect.period.period_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} × {{ elapsed(inspect.period) }} ÷ 365 = {{ fmtPct(inspect.period.estimated_gross_period_return_pct) }}</p><p v-if="gapExplanation(inspect.period,inspect.col)"><b>Quartile gap:</b> {{ gapExplanation(inspect.period,inspect.col) }}</p><p v-for="warning in [inspect.period?.unavailable_reason,inspect.period?.ter_unavailable_reason,...(inspect.period?.ter_coverage?.warnings||[])].filter(Boolean)" :key="warning" class="detail-warning">{{ warning }}</p><p v-if="historical" class="detail-warning">This snapshot uses an earlier calculation method; displayed values are the stored results.</p><p class="detail-note">Values are rounded for display. Select a different cell to inspect another fund or period.</p></div></Modal>
     </template>
   </section>
 </template>
+<style scoped>
+.headline,.tools,.periods,.snapshot-note { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.headline { min-height:44px; row-gap:8px }
+.tools { margin-left:auto }
+.quiet { color:var(--subtle); font-size:15px; margin-left:4px }
+.note-pill { font-size:13px; color:var(--bronze); background:var(--ivory); border-radius:5px; padding:3px 9px }
+.returns :is(.switch,summary,.menu-actions button,.menu-actions :deep(.table-export)),.top-layout .returns .as-of input { min-height:36px; border-radius:7px }
+.switch { display:flex; padding:3px; background:#e8eaed }
+.switch button { border:0; background:none; border-radius:5px; padding:0 14px; font-size:14px; color:var(--subtle) }
+.switch button[aria-pressed=true] { background:white; color:var(--wine); font-weight:600; box-shadow:0 1px 2px #0003 }
+.as-of { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--subtle) }
+.menu { position:relative }
+.menu summary { display:flex; align-items:center; list-style:none; cursor:pointer; padding:0 13px; font-size:14px; background:white; border:1px solid var(--field-border) }
+.menu summary::-webkit-details-marker { display:none }
+.tools summary::after { content:""; width:6px; height:6px; margin:-3px 0 0 9px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
+.menu summary:hover,.menu[open] summary { border-color:var(--wine); color:var(--wine) }
+.menu > div { position:absolute; z-index:20; right:0; top:calc(100% + 6px); width:290px; max-width:calc(100vw - 32px); padding:16px; display:grid; gap:14px; background:white; border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 34px #1f101528 }
+fieldset { border:0; margin:0; padding:0; display:grid; gap:2px }
+legend,.stack { font-size:13px; font-weight:600; color:var(--subtle) }
+legend { padding:0 0 4px }
+fieldset label { display:flex; align-items:center; gap:9px; min-height:30px; font-size:14px }
+fieldset small { margin-left:auto; color:var(--subtle) }
+.stack { display:grid; gap:5px }
+.menu-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; border-top:1px solid var(--line); padding-top:14px }
+.menu-actions > button,.snapshot-note button { border-radius:7px; white-space:nowrap; border:1px solid var(--field-border); background:white; padding:0 12px; font-size:13px; font-weight:600; color:var(--ink) }
+.menu a,.snapshot-note button { color:var(--wine); font-size:13px; font-weight:600 }
+.snapshot-note { justify-content:space-between; margin-top:12px; padding:8px 14px; border-radius:8px; background:var(--ivory); font-size:14px }
+.snapshot-note button { min-height:32px; border-radius:6px }
+.sheet-error { margin-top:12px }
+.periods { flex-wrap:nowrap; align-items:stretch; border-bottom:1px solid var(--line); margin:12px 0 16px }
+.tabs { display:flex; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none }
+.tabs button { flex:none; border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:9px 14px 8px; font-size:15px; color:var(--subtle) }
+.tabs button:hover { color:var(--wine) }
+.tabs button[aria-pressed=true] { color:var(--wine); font-weight:600; border-bottom-color:var(--wine) }
+.date-menu summary { border:0; background:none; height:100%; color:var(--wine); font-weight:600 }
+.own { display:flex; align-items:center; gap:clamp(20px,4vw,72px); margin-bottom:14px; padding:12px 24px; background:white; border:1px solid var(--line); border-left:4px solid var(--gold-edge); border-radius:10px }
+.own > div:first-child { flex:1; min-width:0 }
+.own small { display:block; font-size:13px; color:var(--subtle) }
+.own strong { font-size:20px; font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums }
+.own > div:first-child strong { white-space:normal }
+.own em { font-style:normal; font-weight:400; font-size:14px; color:var(--subtle) }
+.range,.data-note { font-size:14px; color:var(--subtle); margin:0 0 12px }
+.data-note { color:#7b4a08 }
+.sheet { background:white; border:1px solid var(--line); border-radius:10px; overflow-x:auto; transition:opacity .15s }
+.sheet.busy { opacity:.55 }
+table { width:100%; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
+:is(td,th) { height:38px; padding:0 10px; text-align:right; border-bottom:1px solid #eef0f2; font-weight:400; font-size:15px; white-space:nowrap; color:var(--ink); background:white }
+tbody tr:last-child > * { border-bottom:0 }
+thead th { font-size:13px; color:var(--subtle); border-color:var(--line) }
+:is(td,th):last-child { padding-right:16px }
+.rank { width:92px; text-align:left; padding-left:16px }
+.fund { text-align:left }
+.all .fund { position:sticky; left:0; z-index:1; background:white; padding-left:16px; border-right:1px solid var(--line) }
+.all .first { border-left:1px solid var(--line) }
+.measure { text-align:center; border-left:1px solid var(--line) }
+.sort,.cell { border:0; background:none; font:inherit; color:inherit; padding:6px 8px; border-radius:5px; text-align:inherit }
+.sort { font-weight:600 }
+.sort span { font-weight:400; margin-left:6px }
+.sort::after { content:"↑"; margin-left:4px; opacity:0 }
+:is(th:not(.fund,.rank)) > .sort { padding-right:0 }
+.sort:hover::after { opacity:.35 }
+[aria-sort] > .sort { color:var(--wine) }
+[aria-sort] > .sort::after { opacity:1 }
+[aria-sort=descending] > .sort::after { content:"↓" }
+td:not(.rank) .cell { padding-right:14px }
+.cell { position:relative }
+.cell:hover { background:#f3e9eb; color:var(--wine) }
+.cell[data-days]::before { content:attr(data-days); font-size:11px; color:var(--bronze); margin-right:6px }
+.fund small { color:#994109; background:var(--ivory); border-radius:4px; padding:2px 7px; margin-left:6px; font-size:12px }
+.main { font-weight:600 }
+.up { color:#1d7044 } .down { color:#b3202f }
+.mine > * { background:#fff7e6; font-weight:600 }
+.all .mine .fund { background:#fff7e6 }
+.mine > :first-child { box-shadow:inset 4px 0 var(--gold-edge) }
+tbody tr:not(.mine):hover > * { background:#fafafb }
+.method { margin-top:14px; font-size:13px; color:var(--subtle) }
+.method summary { width:fit-content; cursor:pointer; color:var(--wine); font-weight:600 }
+.method p { max-width:110ch; margin:8px 0 }
+@media(max-width:900px) {
+  .own { flex-wrap:wrap; gap:12px 28px; padding:12px 16px }
+  .own > div:first-child { flex-basis:100% }
+  .tools { margin-left:0 }
+}
+@media(max-width:600px) {
+  .single .fund { white-space:normal; min-width:170px }
+  .rank { width:64px }
+  .tools .menu { position:static }
+  .headline { position:relative }
+  .tools .menu > div { top:100% }
+}
+</style>
