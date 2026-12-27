@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from .core import connect
+from .workspace import connect
 from .manual_update import Busy, update
 
 

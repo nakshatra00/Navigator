@@ -105,10 +105,11 @@ function describe(item) {
         <small>{{ new Date(item.started_at).toLocaleString('en-IN') }}</small>
         <p v-for="(stats,key) in item.summary" :key="key">
           {{ key.toUpperCase() }} · {{ stats.added.toLocaleString('en-IN') }} added · {{ stats.skipped.toLocaleString('en-IN') }} skipped
-          <span v-if="stats.unmatched" class="issue"> · {{ stats.unmatched.toLocaleString('en-IN') }} unmatched</span>
-          <span v-if="stats.invalid || stats.conflicts" class="issue"> · {{ stats.invalid }} invalid · {{ stats.conflicts }} conflicts</span>
+          <span v-if="stats.unmatched" class="issue"> · {{ stats.unmatched.toLocaleString('en-IN') }} {{ 'revised' in stats ? 'names without a fund' : 'unmatched' }}</span>
+          <template v-if="stats.revised"> · {{ stats.revised.toLocaleString('en-IN') }} revised by AMFI</template>
+          <span v-if="stats.invalid || stats.conflicts" class="issue"> · {{ stats.invalid }} invalid<template v-if="stats.conflicts"> · {{ stats.conflicts }} conflicts</template></span>
         </p>
-        <p v-if="item.summary?.ter?.unmatched">Unmatched TER rows were skipped. Check the scheme names and NAV coverage before trying again.</p>
+        <p v-if="item.summary?.ter?.unmatched">{{ 'revised' in item.summary.ter ? 'TER under these names is saved but not joined to a fund. Data quality lists them.' : 'Unmatched TER rows were skipped. Check the scheme names and NAV coverage before trying again.' }}</p>
         <p v-for="message in item.errors" :key="message" class="issue">{{ message }}</p>
         <template v-if="item.mode === 'download'">
           <button v-for="kind in item.failed" :key="kind" class="button secondary" :disabled="busy || !!offline"

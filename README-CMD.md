@@ -2,7 +2,7 @@
 
 ## First setup
 
-1. Copy the **entire NAV-Office folder** onto the laptop's local drive. Keep the original as a backup. The database alone exceeds 4 GB, so use a drive that supports large files. The source ZIP does not contain your data.
+1. Copy the **entire NAV-Office folder** onto the laptop's local drive. Keep the original as a backup. The databases total about 2 GB. The source ZIP does not contain your data.
 2. Use 64-bit **Python 3.12** and **Node.js 22.12+ with npm**. Open the folder containing `package.json` in File Explorer, type `cmd` in the address bar and press Enter. Check `python --version` and `npm --version`.
 3. Run `npm run setup` once. The transfer includes the built website and Windows Python packages under `reports/office-wheels`. Setup creates a local environment, checks SQLite integrity, compares NAV, TER and peer counts, and verifies archived report hashes. Wait for **Setup complete**. If the copy fails verification, copy the original transfer again into a fresh folder.
 
@@ -23,10 +23,10 @@ Everyone who can reach this site can modify shared data without a login. Use onl
 ## Updating data
 
 - Click **Update Latest** to refresh the last 14 calendar days through today in India. Keep the laptop connected until the update finishes. If a source fails, the other can still succeed. Use **Retry NAV** or **Retry TER** in the history.
-- For manual imports, select the original AMFI **NAVAll.txt** or a monthly AMFI **TER .xlsx** workbook and click its upload button. Each file can be up to 32 MB. Upload NAV first when adding new funds. The importer uses Direct plans. It skips duplicate records and flags unmatched TER rows for review.
+- For manual imports, select the original AMFI **NAVAll.txt** or a monthly AMFI **TER .xlsx** workbook and click its upload button. Each file can be up to 32 MB. Upload NAV first when adding new funds. The importer keeps every plan and the app shows Direct plans. It skips duplicate records and lists TER names it cannot match under Data quality.
 - The two dates show the latest observation across funds. Individual funds can have earlier dates. Check the last ten runs on the page and the JSON reports in `reports/manual_updates`. **Refresh** in the header reloads data without downloading from AMFI.
-- If more than 14 days have passed, fill missing history using the dated update command in the project root. For example, run `set PYTHONPATH=src` and then `.venv\\Scripts\\python.exe -m navdb update --start 2026-11-01 --end 2026-11-30`. Use at most 90 days per run.
-- Only one update runs at once. If a crash leaves a lock, stop both windows, confirm no update command is active, then rename `data/manual_update.lock` to `manual_update.lock.old` before restarting.
+- An update always reaches back to the newest date held, so missed weeks fill in on their own. To fetch particular dates again, run `set PYTHONPATH=src` and then `.venv\\Scripts\\python.exe -m navdb update --start 2026-11-01 --end 2026-11-30`. Use at most 90 days per run.
+- Only one update runs at once. If a crash leaves a lock, stop both windows, confirm no update command is active, then delete `data/manual_update.lock` and `data/amfi.lock` before restarting.
 
 ## Moving again or making a backup
 

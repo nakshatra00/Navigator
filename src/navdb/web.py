@@ -13,8 +13,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse, unquote, quote
 
-from .core import DEFAULT_ROOT, audit, connect
+from .core import DEFAULT_ROOT, audit
 from .returns import months_before
+from .workspace import components, connect, summary
 
 
 class APIError(Exception):
@@ -96,6 +97,13 @@ def taxonomy(conn):
 
 
 def bootstrap(conn):
+    if getattr(conn, 'amfi', False):
+        known = summary(conn)
+        stats = known['stats'] | {'peer_sets': conn.execute('SELECT COUNT(*) FROM peer_sets WHERE archived=0').fetchone()[0]}
+        return {'settings': dict(conn.execute('SELECT key,value FROM settings')), 'today': today(), 'stats': stats,
+                **{k: known[k] for k in ('latest_nav_date', 'latest_ter_date', 'publication_range', 'publications', 'issue_counts')},
+                'nav_export_start': nav_export_start(known['latest_nav_date']),
+                'amcs': rows(conn, 'SELECT id,name FROM amcs ORDER BY name'), **taxonomy(conn)}
     stats = {table: conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]
              for table in ['funds', 'nav_series', 'nav_observations', 'expense_disclosures']}
     stats['peer_sets'] = conn.execute('SELECT COUNT(*) FROM peer_sets WHERE archived=0').fetchone()[0]
@@ -168,16 +176,21 @@ def funds(conn, query):
     limit = integer(query.get('limit', '30'), 'Page size', maximum=100)
     params.update(limit=limit, offset=(page-1)*limit)
     order = 'nav_date DESC, f.name, f.id' if short_search else 'f.name, f.id'
-    data = rows(conn, f'SELECT {FUND_FIELDS} FROM funds f JOIN amcs a ON a.id=f.amc_id WHERE {where} ORDER BY {order} LIMIT :limit OFFSET :offset', params)
+    # Work out the page before the costly columns, unless they decide the order.
+    source = 'funds f' if short_search else f'(SELECT f.* FROM funds f WHERE {where} ORDER BY {order} LIMIT :limit OFFSET :offset) f'
+    ending = f'WHERE {where} ORDER BY {order} LIMIT :limit OFFSET :offset' if short_search else f'ORDER BY {order}'
+    data = rows(conn, f'SELECT {FUND_FIELDS} FROM {source} JOIN amcs a ON a.id=f.amc_id {ending}', params)
     return {'items': data, 'total': total, 'page': page, 'limit': limit, 'as_of': as_of}
 
 
 def fund_detail(conn, fund_id):
     fund = require(conn, 'funds', fund_id)
     fund['amc'] = require(conn, 'amcs', fund['amc_id'])['name']
-    fund['series'] = rows(conn, '''SELECT s.*,ln.raw_value latest_nav,ln.valuation_date nav_date,
+    fund['series'] = rows(conn, '''SELECT s.*,
+        (SELECT n.raw_value FROM nav_observations n WHERE n.series_id=s.id ORDER BY n.valuation_date DESC LIMIT 1) latest_nav,
+        (SELECT n.valuation_date FROM nav_observations n WHERE n.series_id=s.id ORDER BY n.valuation_date DESC LIMIT 1) nav_date,
         (SELECT COUNT(*) FROM nav_observations n WHERE n.series_id=s.id) observation_count
-        FROM nav_series s JOIN plans p ON p.id=s.plan_id LEFT JOIN v_latest_nav ln ON ln.series_id=s.id
+        FROM nav_series s JOIN plans p ON p.id=s.plan_id
         WHERE p.fund_id=? ORDER BY s.representative DESC,s.option_type,s.amfi_code''', (fund_id,))
     fund['classifications'] = rows(conn, '''SELECT fc.*,s.name subcategory,c.name category,c.origin
         FROM fund_classifications fc JOIN subcategories s ON s.id=fc.subcategory_id
@@ -187,7 +200,7 @@ def fund_detail(conn, fund_id):
         FROM expense_disclosures e JOIN plans p ON p.id=e.plan_id JOIN source_documents d ON d.id=e.source_id
         WHERE p.fund_id=? ORDER BY e.observation_date DESC,e.id LIMIT 10''', (fund_id,))
     for item in expenses:
-        item['components'] = rows(conn, 'SELECT source_label,raw_value FROM expense_components WHERE disclosure_id=?', (item['id'],))
+        item['components'] = components(conn, item['id']) if getattr(conn, 'amfi', False) else rows(conn, 'SELECT source_label,raw_value FROM expense_components WHERE disclosure_id=?', (item['id'],))
     fund['expenses'] = expenses
     fund['memberships'] = rows(conn, '''SELECT m.*,ps.name peer_name,s.name subcategory FROM peer_set_memberships m
         JOIN peer_sets ps ON ps.id=m.peer_set_id JOIN subcategories s ON s.id=ps.subcategory_id
@@ -358,7 +371,7 @@ def export_data(conn, query):
     settings = dict(conn.execute('SELECT key,value FROM settings'))
     dataset = query.get('dataset', 'nav')
     if dataset in ('nav', 'nav_matrix'):
-        end = day(query.get('end') or conn.execute('SELECT MAX(valuation_date) FROM nav_observations').fetchone()[0] or settings.get('end'), 'End date')
+        end = day(query.get('end') or bootstrap(conn)['latest_nav_date'], 'End date')
         start = day(query.get('start') or nav_export_start(end), 'Start date')
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]+', '_', peer['name']).strip(' .') or f'peer-{peer_id}'
         name = name.encode('utf8')[:180].decode('utf8', 'ignore')

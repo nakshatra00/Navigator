@@ -4,7 +4,7 @@ For the **shared office site**, start with [Windows setup and daily commands](RE
 
 A manually operated SQLite data pilot for Indian mutual funds, covering **16 October–15 November 2026, inclusive**, with resumable NAV and TER history backfills across the identifiable Direct-plan fund universe. It contains identifiable Direct Growth, Direct IDCW, and other explicitly published Direct variants, together with available expense disclosures, official classifications, and structures for custom categories and peer sets.
 
-The populated database is **`data/nav.sqlite`**. The Vue frontend and FastAPI service operate locally. No scheduler, cloud service, or paid subscription has been installed.
+The app reads AMFI data from **`data/amfi.sqlite`** and keeps your own work (peer sets, snapshots, anchor dates, custom classifications) in **`data/workspace.sqlite`**. See **Complete AMFI database**. Sections below that mention `data/nav.sqlite`, `init`, `collect`, `ingest`, `report` or `validate` describe the earlier database, which is used only in a folder without `data/amfi.sqlite`. The Vue frontend and FastAPI service operate locally. No scheduler, cloud service, or paid subscription has been installed.
 
 > **GitHub / ZIP users:** The repository archive contains source code, not the local database, downloaded source reports, generated reports, peer sets, saved snapshots or anchor dates. The counts below describe the original populated workspace and are not included data. Follow **Set up a fresh checkout** to create an empty database and collect recent data.
 
@@ -37,6 +37,24 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and keep the server window o
 3. To stop the server, return to PowerShell and press **Ctrl+C**. To restart it, stop it and run `.\navdb.ps1 serve` again from the project folder.
 
 If the page does not open, confirm that the server window is still running and that port 8765 is not already in use. On a new computer, install Python 3.11+, create a virtual environment, run `pip install -e ".[test]"`, and build the frontend with `pnpm install` and `pnpm build` in the `frontend` folder. Starting the app does not download new NAV or TER data; see **Manually update NAV and TER** below for that separate command.
+
+## Complete AMFI database
+
+`data/amfi.sqlite` holds every plan and option AMFI publishes (Direct and Regular; Growth, IDCW and Bonus): NAVs from April 2006 and TERs from 2018. The app shows the Direct plans from it.
+
+```powershell
+.\navdb.ps1 amfi-build    # load every saved AMFI file; files already loaded are skipped
+.\navdb.ps1 update        # the same as Update Latest in the app: download the newest files and record the run in its history
+.\navdb.ps1 amfi-update   # download the newest NAVs, TERs and scheme list, reaching back to the last day held
+.\navdb.ps1 amfi-check    # look for gaps and inconsistencies
+```
+
+- **Your work is separate.** `amfi.sqlite` can be rebuilt from `data/raw/` at any time. `workspace.sqlite` cannot, so back it up: `.\navdb.ps1 backup <new file>`. The first time the app opens it copies saved work from `data/nav.sqlite`, which it only reads. Fund ids changed; `legacy_fund` maps the old ones.
+- **Updates.** Each record in `workspace.sqlite` keeps an AMFI code, so it stays with its fund if an update regroups schemes. An update is saved in single transactions, and the app stays usable while one runs. If a crash leaves `data/amfi.lock` or `data/manual_update.lock`, check that no update is running, then delete it.
+- **Codes.** NAVs use the AMFI code, one per plan and option (`series`). AMFI's TER files use a different scheme code, or before 2023 only a name (`ter_scheme`). `ter_link` joins each of those to a scheme and records how: `exact`, `inferred` (a rename AMFI does not state, accepted on evidence) or `unlinked` (kept, never guessed).
+- **Growth to Growth.** `series.main = 1` marks the one Growth code to use for each scheme and plan. Use `v_series` for the list and `v_series_ter` for the TER that applies to a code.
+- **Link test.** The return gap between Direct and Regular NAVs should equal their TER gap. `ter_check` stores the result for each link.
+- **Nothing is dropped silently.** See `nav_revision`, `nav_reject`, `ter_conflict`, `ter_reject` and `ter_skip`.
 
 ## Actual imported results
 
@@ -265,7 +283,9 @@ Each database has one configured window. A different window requires a separate 
 
 ```text
 data/
-  nav.sqlite                    Populated SQL database
+  amfi.sqlite                   All AMFI NAV and TER data
+  workspace.sqlite              Peer sets, snapshots, anchor dates, classifications
+  nav.sqlite                    Earlier database, no longer used by the app
   raw/                          Original downloaded source bytes
     manifest.json               URLs, parameters, timestamps, SHA-256 hashes
 src/navdb/

@@ -62,9 +62,35 @@ def upload_window(kind, path):
     return min(days), max(days)
 
 
+def update_store(root, raw, result, save, kind, upload, start, end):
+    """Update data/amfi.sqlite, then refresh the app's own database to match it."""
+    from . import amfi_store, workspace
+    try:
+        path = None
+        if upload is not None:
+            save('Checking ' + kind.upper())
+            path = raw / ('NAVAll.txt' if kind == 'nav' else 'TER.xlsx')
+            path.write_bytes(upload)
+            result['start'], result['end'] = upload_window(kind, path)
+            if kind == 'ter':          # the loader reads the month from the file name
+                path = path.rename(raw / f"ter_{result['end'][5:7]}-{result['end'][:4]}.xlsx")
+        done = amfi_store.update(root, log=save, kind=kind, upload=path, start=start, end=end)
+        if upload is None: result['start'], result['end'] = done['window']
+        result.update(summary=done['summary'], errors=done['errors'], failed=done['failed'], links=done['links'], problems=done['check']['problems'],
+                      sources=[dict(name=p.rsplit('/', 1)[-1], path=p, downloaded=upload is None) for p in done['sources']])
+        save('Refreshing the app')
+        workspace.connect(root).close()
+    except Exception as exc:
+        result['errors'].append(str(exc))
+        result['failed'] = [k for k in (('nav', 'ter') if kind == 'all' else (kind,)) if k not in result['summary']] or result['failed']
+    result.update(status='partial' if result['errors'] else 'finished', finished_at=now())
+    save('Complete')
+
+
 def update(conn, root, start=None, end=None, *, kind='all', upload=None):
     if kind not in ('all','nav','ter') or (upload is not None and kind == 'all'):
         raise ValueError('Choose NAV or TER for an upload.')
+    explicit = bool(start or end)
     end_day = date.fromisoformat(end) if end else india_today()
     if end_day > india_today():
         raise ValueError('End date cannot be in the future in India.')
@@ -72,6 +98,7 @@ def update(conn, root, start=None, end=None, *, kind='all', upload=None):
     if start_day > end_day or (end_day-start_day).days > 89:
         raise ValueError('Choose an inclusive date range of at most 90 days.')
     start, end = start_day.isoformat(), end_day.isoformat()
+    to_store = getattr(conn, 'amfi', False)
     run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
     raw = root / 'data/raw/manual_updates' / run_id
     report = root / 'reports/manual_updates' / f'{run_id}.json'
@@ -97,6 +124,9 @@ def update(conn, root, start=None, end=None, *, kind='all', upload=None):
         raw.mkdir(parents=True)
         report.parent.mkdir(parents=True, exist_ok=True)
         save('Preparing update')
+        if to_store:
+            update_store(root, raw, result, save, kind, upload, start if explicit else None, end if explicit else None)
+            return result
         for source in (('nav','ter') if kind == 'all' else (kind,)):
             try:
                 if upload is not None:

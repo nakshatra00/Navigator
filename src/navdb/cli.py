@@ -7,9 +7,10 @@ from datetime import date
 from pathlib import Path
 
 from .collect import collect
-from .core import DEFAULT_ROOT, START, END, audit, category, connect, export_csv, subcategory, window
+from .core import DEFAULT_ROOT, START, END, audit, category, export_csv, subcategory, window
 from .ingest import ingest
 from .reporting import reports, validate
+from .workspace import connect
 
 
 def parser():
@@ -43,6 +44,9 @@ def parser():
     c = commands.add_parser('export'); c.add_argument('dataset', choices=['nav', 'expenses', 'members', 'classifications']); c.add_argument('output', type=Path)
     c.add_argument('--fund-id', type=int); c.add_argument('--peer-id', type=int); c.add_argument('--subcategory-id', type=int); c.add_argument('--category-id', type=int); c.add_argument('--start', default=START); c.add_argument('--end', default=END)
     c = commands.add_parser('backup'); c.add_argument('output', type=Path)
+    commands.add_parser('amfi-build', help='Load every saved AMFI file into the complete database, data/amfi.sqlite')
+    c = commands.add_parser('amfi-update', help='Fetch the newest AMFI NAV and TER files into data/amfi.sqlite'); c.add_argument('--days', type=int, default=14)
+    commands.add_parser('amfi-check', help='Test data/amfi.sqlite for gaps and inconsistencies')
     return p
 
 
@@ -52,6 +56,9 @@ def main(argv=None):
     if args.command == 'serve':
         from .api import serve
         serve(root, args.port)
+        return
+    if args.command.startswith('amfi-'):
+        amfi(root, args)
         return
     conn = connect(root)
     try:
@@ -68,8 +75,28 @@ def main(argv=None):
         conn.close()
 
 
+def amfi(root, args):
+    from . import amfi_store as store
+    try:
+        if args.command == 'amfi-build': result = store.build(root)
+        elif args.command == 'amfi-update': result = store.update(root, args.days)
+        else:
+            if not store.store_path(root).exists(): raise ValueError('Run amfi-build first')
+            conn = store.open_store(store.store_path(root))
+            try: result = store.check(conn, full=True)
+            finally: conn.close()
+    except (ValueError, sqlite3.Error, OSError) as exc:
+        raise SystemExit(f'Error: {exc}')
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if result.get('errors') or result.get('problems') or result.get('check', {}).get('problems'): raise SystemExit(1)
+
+
 def execute(conn, root, args):
     command = args.command
+    if getattr(conn, 'amfi', False) and command in ('init', 'collect', 'ingest', 'report', 'validate'):
+        raise ValueError(f'{command} belongs to the earlier data/nav.sqlite. Use amfi-update to refresh data and amfi-check to test it.')
+    if command in ('classify', 'member-add') and not conn.execute('SELECT 1 FROM funds WHERE id=?', (args.fund_id,)).fetchone():
+        raise ValueError('Fund does not exist')
     if command == 'update':
         from .manual_update import update
         return update(conn,root,start=args.start,end=args.end)
@@ -182,7 +209,7 @@ def execute(conn, root, args):
         return {'exported': str(args.output.resolve())}
     elif command == 'backup':
         target = args.output.resolve()
-        if target == root / 'data/nav.sqlite' or target.exists(): raise ValueError('Backup target must be a new file')
+        if target.exists(): raise ValueError('Backup target must be a new file')
         target.parent.mkdir(parents=True, exist_ok=True)
         backup = sqlite3.connect(target)
         try:

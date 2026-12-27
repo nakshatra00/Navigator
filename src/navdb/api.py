@@ -12,9 +12,11 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .core import DEFAULT_ROOT, audit, connect, now
+from .core import DEFAULT_ROOT, audit, now
 from .returns import calculate, compare, parse_day, period_anchors, peer_timeseries, save_snapshot
 from .web import APIError, attachment, bootstrap, export_data, fund_detail, funds, integer, mutate, peer_detail, peers, rows, taxonomy
+
+from .workspace import connect, snapshot_result
 
 
 class Anchor(BaseModel):
@@ -264,7 +266,7 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 8765):
         try:
             row=conn.execute('SELECT * FROM comparison_snapshots WHERE id=? AND peer_set_id=?',(snapshot_id,peer_id)).fetchone()
             if not row: raise APIError('Saved comparison not found.',404)
-            return {'id':row['id'],'created_at':row['created_at'],'result':json.loads(row['result_json'])}
+            return {'id':row['id'],'created_at':row['created_at'],'result':snapshot_result(conn,row)}
         finally: conn.close()
 
     @app.api_route('/api/{resource}',methods=['POST'])

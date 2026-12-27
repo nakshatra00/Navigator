@@ -13,8 +13,8 @@ function run(command, args, cwd = '.') {
   if (child.status !== 0) process.exit(child.status || 1)
 }
 
-if (!existsSync('data/nav.sqlite')) {
-  console.error('Missing data/nav.sqlite. Copy the office transfer folder before starting.')
+if (!existsSync('data/amfi.sqlite') && !existsSync('data/nav.sqlite')) {
+  console.error('Missing data/amfi.sqlite. Copy the office transfer folder before starting.')
   process.exit(1)
 }
 const needsCheck = existsSync('transfer.json') && !existsSync('data/transfer-verified')
