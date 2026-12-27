@@ -12,12 +12,11 @@ import Taxonomy from './pages/Taxonomy.vue'
 import Quality from './pages/Quality.vue'
 import Returns from './pages/Returns.vue'
 import AnchorDates from './pages/AnchorDates.vue'
-import ReturnsHistory from './pages/ReturnsHistory.vue'
 import Updates from './pages/Updates.vue'
-const nav=[{id:'updates',label:'Data Update',icon:'refresh'},{id:'overview',label:'Overview',icon:'grid'},{id:'funds',label:'Fund library',icon:'funds'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'rolling',label:'Rolling returns',icon:'rolling'},{id:'anchors',label:'Anchor dates',icon:'calendar'},{id:'taxonomy',label:'Classifications',icon:'layers'},{id:'quality',label:'Data quality',icon:'shield'}]
+const nav=[{id:'updates',label:'Data Update',icon:'refresh'},{id:'overview',label:'Overview',icon:'grid'},{id:'funds',label:'Fund library',icon:'funds'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'anchors',label:'Anchor dates',icon:'calendar'},{id:'taxonomy',label:'Classifications',icon:'layers'},{id:'quality',label:'Data quality',icon:'shield'}]
 const primaryNav=['returns','history','peers','funds'].map(id=>nav.find(item=>item.id===id))
 const navigationGroups=[
-  {label:'Research',ids:['returns','history','rolling','peers','funds','overview']},
+  {label:'Research',ids:['returns','history','peers','funds','overview']},
   {label:'Data & settings',ids:['updates','quality','anchors','taxonomy']}
 ].map(group=>({label:group.label,items:group.ids.map(id=>nav.find(item=>item.id===id))}))
 const page=ref(location.hash?'returns':'home'),bootstrap=ref(null),error=ref(''),refreshing=ref(false),fundId=ref(null),toast=ref(''),mobileNav=ref(false),returnsPeer=ref(null)
@@ -49,7 +48,8 @@ function positionHighlight(){
 watch(page,positionHighlight,{flush:'post'})
 let timer
 const current=computed(()=>nav.find(item=>item.id===page.value)||nav[0])
-function syncRoute(){const hash=location.hash.slice(1);page.value=!hash?'home':nav.some(item=>item.id===hash)?hash:'returns';mobileNav.value=false}
+function syncRoute(){const hash=location.hash.slice(1).replace(/^rolling$/,'history'); // Rolling returns is now part of Returns history.
+  page.value=!hash?'home':nav.some(item=>item.id===hash)?hash:'returns';mobileNav.value=false}
 function navigate(id){location.hash=id;syncRoute()}
 async function refresh(){refreshing.value=true;error.value='';try{bootstrap.value=await api('/bootstrap')}catch(e){error.value=e.message}finally{refreshing.value=false}}
 function notify(message){toast.value=message;clearTimeout(timer);timer=setTimeout(()=>toast.value='',5000)}
@@ -133,9 +133,7 @@ onUnmounted(()=>{
         <Overview v-if="page==='overview'" :bootstrap="bootstrap" @navigate="navigate" />
         <Funds v-else-if="page==='funds'" :bootstrap="bootstrap" @open-fund="fundId=$event" />
         <Peers v-else-if="page==='peers'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @changed="refresh" @notify="notify" @open-fund="fundId=$event" @open-returns="returnsPeer=$event;navigate('returns')" />
-        <Returns v-else-if="page==='returns'" @choose="returnsPeer=$event" @open-fund="fundId=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" @notify="notify" />
-        <ReturnsHistory v-else-if="page==='history'" @choose="returnsPeer=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" />
-        <ReturnsHistory v-else-if="page==='rolling'" @choose="returnsPeer=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" mode="rolling" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" />
+        <Returns v-else-if="page==='returns'||page==='history'" :view="page" @choose="returnsPeer=$event" @open-fund="fundId=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" @notify="notify" />
         <AnchorDates v-else-if="page==='anchors'" @navigate="navigate" @notify="notify" />
         <Taxonomy v-else-if="page==='taxonomy'" :bootstrap="bootstrap" @changed="refresh" @notify="notify" />
         <Updates v-else-if="page==='updates'" :bootstrap="bootstrap" @changed="refresh" />

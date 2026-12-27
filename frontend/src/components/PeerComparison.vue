@@ -6,6 +6,7 @@ import TableExport from './TableExport.vue'
 import Modal from './Modal.vue'
 import { freshness, ownFundGaps } from '../insights.js'
 import { sortFunds } from '../sorting.js'
+import { useMenus } from '../menus.js'
 
 const props=defineProps({peerId:Number,bootstrap:Object})
 const emit=defineEmits(['notify','managePeer','openFund'])
@@ -15,6 +16,7 @@ const selection=ref(loadSelection()),savedAnchors=ref([]),customDate=ref('')
 const result=ref(null),viewMode=ref('single'),viewIndex=ref(0),basis=ref('gross')
 const snapshots=ref([]),selectedSnapshot=ref(''),error=ref(''),busy=ref(false),stale=ref(false)
 const freshnessData=ref({}),freshnessError=ref(false),inspection=ref(null),sorting=ref(null),root=ref(null)
+const closeMenus=useMenus(root)
 let freshnessRequest=0,runRequest=0,timer
 const currentVersion='simple-annualised-ter-gross-ranked-quartiles-v5'
 const historical=computed(()=>result.value && result.value.calculation_version!==currentVersion)
@@ -189,21 +191,13 @@ async function openSnapshot(event){
   }catch(e){if(current===runRequest)error.value=e.message}finally{if(current===runRequest)busy.value=false}
 }
 function snapshotMethod(version){return version===currentVersion?'Q1–Q4':version?.includes('ranked')?'Ranked · earlier':version?.startsWith('annualised-actual')?'Compounded · earlier':'Earlier method'}
-function closeMenus(event){
-  if(event?.type==='keydown'&&event.key!=='Escape')return
-  for(const menu of root.value?.querySelectorAll('details.menu[open]')||[])if(!event||event.type==='keydown'||!menu.contains(event.target)){
-    menu.open=false
-    if(event?.type==='keydown')menu.querySelector('summary').focus()
-  }
-}
 watch(()=>props.bootstrap.latest_nav_date,(next,previous)=>{
   if(next&&next!==previous&&!selectedSnapshot.value&&endDate.value===(previous||props.bootstrap.settings.end)){endDate.value=next;run()}
 })
 onMounted(async()=>{
-  document.addEventListener('pointerdown',closeMenus);document.addEventListener('keydown',closeMenus)
   try{savedAnchors.value=await api('/anchor-dates');loadSnapshots();await run()}catch(e){error.value=e.message}
 })
-onUnmounted(()=>{clearTimeout(timer);document.removeEventListener('pointerdown',closeMenus);document.removeEventListener('keydown',closeMenus)})
+onUnmounted(()=>clearTimeout(timer))
 </script>
 
 <template>
@@ -266,49 +260,8 @@ onUnmounted(()=>{clearTimeout(timer);document.removeEventListener('pointerdown',
     </template>
   </section>
 </template>
+<style scoped src="./returns.css"></style>
 <style scoped>
-.headline,.tools,.periods,.snapshot-note { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-.headline { min-height:44px; row-gap:8px }
-.tools { margin-left:auto }
-.quiet { color:var(--subtle); font-size:15px; margin-left:4px }
-.note-pill { font-size:13px; color:var(--bronze); background:var(--ivory); border-radius:5px; padding:3px 9px }
-.returns :is(.switch,summary,.menu-actions button,.menu-actions :deep(.table-export)),.top-layout .returns .as-of input { min-height:36px; border-radius:7px }
-.switch { display:flex; padding:3px; background:#e8eaed }
-.switch button { border:0; background:none; border-radius:5px; padding:0 14px; font-size:14px; color:var(--subtle) }
-.switch button[aria-pressed=true] { background:white; color:var(--wine); font-weight:600; box-shadow:0 1px 2px #0003 }
-.as-of { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--subtle) }
-.menu { position:relative }
-.menu summary { display:flex; align-items:center; list-style:none; cursor:pointer; padding:0 13px; font-size:14px; background:white; border:1px solid var(--field-border) }
-.menu summary::-webkit-details-marker { display:none }
-.tools summary::after { content:""; width:6px; height:6px; margin:-3px 0 0 9px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
-.menu summary:hover,.menu[open] summary { border-color:var(--wine); color:var(--wine) }
-.menu > div { position:absolute; z-index:20; right:0; top:calc(100% + 6px); width:290px; max-width:calc(100vw - 32px); padding:16px; display:grid; gap:14px; background:white; border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 34px #1f101528 }
-fieldset { border:0; margin:0; padding:0; display:grid; gap:2px }
-legend,.stack { font-size:13px; font-weight:600; color:var(--subtle) }
-legend { padding:0 0 4px }
-fieldset label { display:flex; align-items:center; gap:9px; min-height:30px; font-size:14px }
-fieldset small { margin-left:auto; color:var(--subtle) }
-.stack { display:grid; gap:5px }
-.menu-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; border-top:1px solid var(--line); padding-top:14px }
-.menu-actions > button,.snapshot-note button { border-radius:7px; white-space:nowrap; border:1px solid var(--field-border); background:white; padding:0 12px; font-size:13px; font-weight:600; color:var(--ink) }
-.menu a,.snapshot-note button { color:var(--wine); font-size:13px; font-weight:600 }
-.snapshot-note { justify-content:space-between; margin-top:12px; padding:8px 14px; border-radius:8px; background:var(--ivory); font-size:14px }
-.snapshot-note button { min-height:32px; border-radius:6px }
-.sheet-error { margin-top:12px }
-.periods { flex-wrap:nowrap; align-items:stretch; border-bottom:1px solid var(--line); margin:12px 0 16px }
-.tabs { display:flex; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none }
-.tabs button { flex:none; border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:9px 14px 8px; font-size:15px; color:var(--subtle) }
-.tabs button:hover { color:var(--wine) }
-.tabs button[aria-pressed=true] { color:var(--wine); font-weight:600; border-bottom-color:var(--wine) }
-.date-menu summary { border:0; background:none; height:100%; color:var(--wine); font-weight:600 }
-.own { display:flex; align-items:center; gap:clamp(20px,4vw,72px); margin-bottom:14px; padding:12px 24px; background:white; border:1px solid var(--line); border-left:4px solid var(--gold-edge); border-radius:10px }
-.own > div:first-child { flex:1; min-width:0 }
-.own small { display:block; font-size:13px; color:var(--subtle) }
-.own strong { font-size:20px; font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums }
-.own > div:first-child strong { white-space:normal }
-.own em { font-style:normal; font-weight:400; font-size:14px; color:var(--subtle) }
-.range,.data-note { font-size:14px; color:var(--subtle); margin:0 0 12px }
-.data-note { color:#7b4a08 }
 .sheet { background:white; border:1px solid var(--line); border-radius:10px; overflow-x:auto; transition:opacity .15s }
 .sheet.busy { opacity:.55 }
 table { width:100%; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
@@ -336,24 +289,13 @@ td:not(.rank) .cell { padding-right:14px }
 .cell[data-days]::before { content:attr(data-days); font-size:11px; color:var(--bronze); margin-right:6px }
 .fund small { color:#994109; background:var(--ivory); border-radius:4px; padding:2px 7px; margin-left:6px; font-size:12px }
 .main { font-weight:600 }
-.up { color:#1d7044 } .down { color:#b3202f }
+
 .mine > * { background:#fff7e6; font-weight:600 }
 .all .mine .fund { background:#fff7e6 }
 .mine > :first-child { box-shadow:inset 4px 0 var(--gold-edge) }
 tbody tr:not(.mine):hover > * { background:#fafafb }
-.method { margin-top:14px; font-size:13px; color:var(--subtle) }
-.method summary { width:fit-content; cursor:pointer; color:var(--wine); font-weight:600 }
-.method p { max-width:110ch; margin:8px 0 }
-@media(max-width:900px) {
-  .own { flex-wrap:wrap; gap:12px 28px; padding:12px 16px }
-  .own > div:first-child { flex-basis:100% }
-  .tools { margin-left:0 }
-}
 @media(max-width:600px) {
   .single .fund { white-space:normal; min-width:170px }
   .rank { width:64px }
-  .tools .menu { position:static }
-  .headline { position:relative }
-  .tools .menu > div { top:100% }
 }
 </style>

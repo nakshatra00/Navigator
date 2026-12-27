@@ -35,8 +35,9 @@ export function tableRows(table){
   return result
 }
 
-export function downloadTable(table,filename){
-  const blob=new Blob([csvString(tableRows(table))],{type:'text/csv;charset=utf-8'})
+export const downloadTable=(table,filename)=>downloadRows(tableRows(table),filename)
+export function downloadRows(rows,filename){
+  const blob=new Blob([csvString(rows)],{type:'text/csv;charset=utf-8'})
   const url=URL.createObjectURL(blob),link=document.createElement('a')
   link.href=url;link.download=filename;document.body.appendChild(link);link.click();link.remove()
   setTimeout(()=>URL.revokeObjectURL(url),1000)

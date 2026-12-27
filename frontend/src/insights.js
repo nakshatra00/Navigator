@@ -17,4 +17,10 @@ export function ownFundGaps(period,basis){
   return [['q1','q1'],['q2','median'],['q3','q3']].map(([key,field])=>({key,value:period[`${prefix}gap_to_${field}_pp`]??null}))
     .filter(gap=>gap.key==='q1'||(gap.value!=null&&gap.value<=-0.005))
 }
+// Funds are named by their fund house, unless two in the list share one.
+export function shortNames(funds,amcs){
+  const house=f=>(amcs[f.id]||'').replace(/ Mutual Fund$/i,'')
+  const count={};for(const f of funds)count[house(f)]=(count[house(f)]||0)+1
+  return Object.fromEntries(funds.map(f=>[f.id,house(f)&&count[house(f)]===1?house(f):f.name]))
+}
 export function thresholdValues(days,source,key){return days.map(d=>d?.[source]?.[key]??null)}

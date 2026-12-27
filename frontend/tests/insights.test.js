@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {freshness,ownFundGaps,thresholdBasis,thresholdValues} from '../src/insights.js'
+import {freshness,ownFundGaps,thresholdBasis,thresholdValues,shortNames } from '../src/insights.js'
 
 test('freshness preserves missing and flags only dates older than seven days',()=>{
   assert.equal(freshness(null,'2026-11-17').state,'missing')
@@ -22,4 +22,8 @@ test('your fund shows gaps to Q2 and Q3 only when it is below them',()=>{
   assert.deepEqual(ownFundGaps(period,'net').map(g=>g.key),['q1'])
   assert.deepEqual(ownFundGaps(period,'gross').map(g=>g.key),['q1','q2'])
   assert.deepEqual(ownFundGaps({},'net'),[{key:'q1',value:null}])
+})
+test('funds are named by fund house unless two share one',()=>{
+  const funds=[{id:1,name:'Axis Gilt'},{id:2,name:'Axis Liquid'},{id:3,name:'DSP Gilt'},{id:4,name:'New Fund'}]
+  assert.deepEqual(shortNames(funds,{1:'Axis Mutual Fund',2:'Axis Mutual Fund',3:'DSP Mutual Fund'}),{1:'Axis Gilt',2:'Axis Liquid',3:'DSP',4:'New Fund'})
 })
