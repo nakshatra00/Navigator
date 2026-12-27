@@ -68,7 +68,7 @@ onUnmounted(()=>{
   window.removeEventListener('hashchange',syncRoute);clearTimeout(timer)})
 </script>
 <template>
-  <Landing v-if="page==='home'" :paused="motionPaused" @toggle="toggleMotion" />
+  <Landing v-if="page==='home'" :paused="motionPaused" :latest="bootstrap" @toggle="toggleMotion" />
   <div v-show="page!=='home'" class="app-shell top-layout" :class="{'motion-paused':motionPaused}"><a href="#main-content" class="skip-link" @click.prevent="$refs.content.focus()">Skip to content</a>
     <header class="masthead">
       <a class="mast-brand" href="#" aria-label="NAVigator home">

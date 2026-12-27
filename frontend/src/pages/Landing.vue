@@ -1,6 +1,7 @@
 <script setup>
 import Icon from '../components/Icon.vue'
-defineProps({ paused: Boolean })
+import { formatDate } from '../api.js'
+defineProps({ paused: Boolean, latest: Object })
 defineEmits(['toggle'])
 const lines = [
   'M0 408 L68 380 116 389 176 338 231 362 281 332 331 340 417 277 459 295 510 246 556 253 645 178',
@@ -57,7 +58,6 @@ const lines = [
             <g fill="#ffdfac" font-size="17" text-anchor="middle" font-weight="600">
               <text y="-165">N</text><text y="182">S</text><text x="-173" y="6">W</text><text x="173" y="6">E</text>
             </g>
-            <path d="M0 -148V148M-148 0H148" stroke="#ffe2b45c"/>
             <g class="needle">
               <path d="M0 -186 24 0H-24Z" fill="url(#gold)"/>
               <path d="M0 -186 0 0H-24Z" fill="#fff4ce"/>
@@ -81,30 +81,48 @@ const lines = [
         <figcaption>Sample comparison</figcaption>
       </figure>
     </section>
+    <footer>
+      <template v-if="latest">
+        <span>NAV to <b>{{ formatDate(latest.latest_nav_date) }}</b></span>
+        <span>TER to <b>{{ formatDate(latest.latest_ter_date) }}</b></span>
+      </template>
+    </footer>
   </main>
 </template>
 <style scoped>
 .landing {
   min-height:100svh; display:flex; flex-direction:column; position:relative; isolation:isolate;
+  /* One unit for the whole page, so it fills any window in the same proportions. */
+  --u:min(1vw,1.78svh);
+  width:100%; max-width:none; margin:0;
   overflow:hidden; color:white; padding:0 6vw; font-family:"Segoe UI",Arial,sans-serif;
   background:radial-gradient(ellipse at 77% 48%,#b21a2d 0%,transparent 52%),linear-gradient(115deg,#370814,#73091d 62%,#500617);
 }
-.identity { display:flex; align-items:center; gap:clamp(12px,1.55vw,26px); font-size:clamp(21px,2.3vw,34px); letter-spacing:-.045em }
-.amc { width:clamp(116px,12vw,178px); height:auto }
+/* The same drifting shapes as the workspace, wider than the window so no edge shows. */
+.landing::before {
+  content:""; position:absolute; inset:0 -80px; z-index:-1; pointer-events:none;
+  background:
+    linear-gradient(132deg,transparent 54%,#ffbb5116 54% 61%,#ff794315 61% 72%,transparent 72%),
+    linear-gradient(56deg,transparent 63%,#72001726 63% 74%,#ffd6840c 74% 85%,transparent 85%);
+  animation:facet-drift 15s ease-in-out infinite;
+}
+@keyframes facet-drift { 50% { transform:translateX(clamp(18px,4vw,64px)) } }
+.identity { display:flex; align-items:center; gap:clamp(12px,1.55vw,26px); font-size:clamp(21px,calc(2.3*var(--u)),58px); letter-spacing:-.045em }
+.amc { width:clamp(116px,calc(11.5*var(--u)),300px); height:auto }
 .cross { color:#f5c483; font-size:.75em; font-weight:300 }
 header,button,a,.kicker { display:flex; align-items:center }
-header { justify-content:space-between; padding:clamp(18px,4vh,40px) 0; border-bottom:1px solid #ffffff17 }
+header { justify-content:space-between; padding:clamp(18px,4svh,56px) 0 0 }
 button { padding:9px 14px; gap:7px; border-radius:24px; font-size:13px; color:#fff; border:1px solid #ffffff54; background:#42000c29 }
 button:hover { background:#ffffff23 }
-.intro { display:grid; grid-template-columns:48% 52%; align-items:center; flex:1; padding:3vh 0 8vh }
+.intro { display:grid; grid-template-columns:43fr 57fr; align-items:center; flex:1; padding:1svh 0 }
 .copy { animation:enter .85s ease-out }
-.kicker,figcaption { text-transform:uppercase; letter-spacing:.2em; font-weight:600; font-size:12px; color:#ffda99 }
+.kicker,figcaption { text-transform:uppercase; letter-spacing:.2em; font-weight:600; font-size:clamp(12px,calc(.9*var(--u)),22px); color:#ffda99 }
 .kicker { gap:14px }
 .kicker::before { content:""; height:2px; width:38px; background:currentColor }
-h1 { font:600 clamp(42px,5.15vw,108px)/1.1 "Segoe UI",sans-serif; letter-spacing:-.055em; margin:22px 0; color:white }
+h1 { font:600 clamp(42px,calc(5.3*var(--u)),150px)/1.1 "Segoe UI",sans-serif; letter-spacing:-.055em; margin:22px 0; color:white }
 em { font-family:Georgia,serif; font-weight:400; color:#ffd28a }
-p { max-width:25em; font-size:clamp(16px,1.36vw,24px); line-height:1.6; color:#ffe1df; margin:0 }
-a { width:fit-content; gap:28px; margin-top:36px; background:#fff8eb; color:#8e1121; padding:15px 24px; border-radius:9px; font-weight:650; font-size:16px; box-shadow:0 10px 35px #31000d4d; transition:transform .3s,background .3s }
+p { max-width:25em; font-size:clamp(16px,calc(1.4*var(--u)),36px); line-height:1.6; color:#ffe1df; margin:0 }
+a { width:fit-content; gap:28px; margin-top:36px; background:#fff8eb; color:#8e1121; padding:.95em 1.5em; border-radius:9px; font-weight:650; font-size:clamp(16px,calc(1.25*var(--u)),30px); box-shadow:0 10px 35px #31000d4d; transition:transform .3s,background .3s }
 a svg { transition:transform .3s }
 a:hover { transform:translateY(-3px); background:#ffda98 }
 a:hover svg { transform:translateX(6px) }
@@ -123,8 +141,10 @@ figure::before {
   header button { font-size:0; gap:0; padding:10px }
 }
 
-.dial { width:100%; max-height:68vh; display:block; overflow:visible }
-figcaption { color:#ffdfd9; font-size:11px }
+.dial { width:100%; max-height:76svh; display:block; overflow:visible }
+figcaption { position:relative; left:1.5%; color:#ffdfd9; font-size:clamp(11px,calc(.75*var(--u)),18px) }
+footer { display:flex; flex-wrap:wrap; gap:8px 2.4em; min-height:1.5em; padding:0 0 clamp(18px,4svh,48px); font-size:clamp(13px,calc(.95*var(--u)),22px); color:#ffe1df }
+footer b { font-weight:600; color:white }
 .ticks { animation:turn 110s linear infinite }
 .needle { transform:rotate(38deg); animation:seek 10s ease-in-out infinite; filter:drop-shadow(3px 8px 8px #59000b88) drop-shadow(0 0 6px #ffbd4844) }
 .trace { stroke-dasharray:1; animation:trace 3s ease-in-out; }
@@ -148,7 +168,7 @@ figcaption { color:#ffdfd9; font-size:11px }
   figure { width:min(100%,440px); margin:auto }
 }
 @media(prefers-reduced-motion:reduce){
-  .landing * { animation:none; transition:none }
+  .landing::before,.landing * { animation:none; transition:none }
   button { display:none }
   a:hover,a:hover svg { transform:none }
 }
