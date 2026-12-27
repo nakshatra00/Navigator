@@ -22,7 +22,7 @@ pnpm --dir frontend build
 .\navdb.ps1 serve
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and keep the server window open. `update` requires an internet connection and imports currently available observations for the last 14 calendar days; it does not recreate the full historical database or peer sets. Create peer sets in the app. To use the existing populated workspace on another computer, transfer a separately created SQLite backup and its matching `data/raw/` source files through an appropriate private channel; do not commit them to GitHub. See **Backup and recovery** for the backup procedure. Data collection and completeness limitations still apply.
+Open [http://127.0.0.1:8001](http://127.0.0.1:8001) and keep the server window open. `update` requires an internet connection and imports currently available observations for the last 14 calendar days; it does not recreate the full historical database or peer sets. Create peer sets in the app. To use the existing populated workspace on another computer, transfer a separately created SQLite backup and its matching `data/raw/` source files through an appropriate private channel; do not commit them to GitHub. See **Backup and recovery** for the backup procedure. Data collection and completeness limitations still apply.
 
 ## Start the app
 
@@ -33,10 +33,10 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and keep the server window o
    .\navdb.ps1 serve
    ```
 
-2. When you see `NAV workspace: http://127.0.0.1:8765`, open [the NAV workspace](http://127.0.0.1:8765/) in your browser. Keep the PowerShell window open while using the app.
+2. When you see `NAV workspace: http://127.0.0.1:8001`, open [the NAV workspace](http://127.0.0.1:8001/) in your browser. Keep the PowerShell window open while using the app.
 3. To stop the server, return to PowerShell and press **Ctrl+C**. To restart it, stop it and run `.\navdb.ps1 serve` again from the project folder.
 
-If the page does not open, confirm that the server window is still running and that port 8765 is not already in use. On a new computer, install Python 3.11+, create a virtual environment, run `pip install -e ".[test]"`, and build the frontend with `pnpm install` and `pnpm build` in the `frontend` folder. Starting the app does not download new NAV or TER data; see **Manually update NAV and TER** below for that separate command.
+If the page does not open, confirm that the server window is still running and that port 8001 is not already in use. On a new computer, install Python 3.11+, create a virtual environment, run `pip install -e ".[test]"`, and build the frontend with `pnpm install` and `pnpm build` in the `frontend` folder. Starting the app does not download new NAV or TER data; see **Manually update NAV and TER** below for that separate command.
 
 ## Complete AMFI database
 
@@ -179,7 +179,7 @@ The archived August 2026 AMFI TER workbook records successive old and new names 
 .\navdb.ps1 serve
 ```
 
-Open **http://127.0.0.1:8765** in a browser. Keep the terminal running while using the app; press Ctrl+C to stop it. The app binds to the local machine only. If setting up elsewhere, create a virtual environment and install the project with `pip install -e ".[test]"`; build the Vue frontend with `pnpm install` and `pnpm build` inside `frontend`.
+Open **http://127.0.0.1:8001** in a browser. Keep the terminal running while using the app; press Ctrl+C to stop it. The app binds to the local machine only. If setting up elsewhere, create a virtual environment and install the project with `pip install -e ".[test]"`; build the Vue frontend with `pnpm install` and `pnpm build` inside `frontend`.
 
 Open **Returns** and select a peer set to calculate and save comparisons. You can also open Returns from a peer-set page. Select periods and an end date, then press **Calculate returns**. FYTD uses 31 March and QTD uses the prior quarter-end as anchors. All periods use simple annualisation: `((end NAV / start NAV) - 1) × 365 / actual calendar days × 100`. A published NAV up to seven calendar days before a requested date is eligible. For each anchor and selected return basis, rank eligible members by return from highest to lowest. Q1, Q2 and Q3 are the returns at positions `round-half-up(N/4)`, `round-half-up(N/2)` and `round-half-up(3N/4)`, respectively, clamped to rank 1 when necessary. With 13 funds the cutoff positions are 3, 7 and 10; with four they are 1, 2 and 3. Q2 is this rank-based cutoff and need not equal the conventional interpolated median. Tied returns share competition rank (one plus the number of strictly greater returns), and a tie can cross a cutoff without changing its return. Q4 is the lowest eligible fund return, at rank N. Differences are fund return minus cutoff in percentage points; the screen switches between net and estimated gross annualised ranks and gaps. At least two valid returns are needed for thresholds. Results show actual NAV dates, values, day counts, and unavailable values explicitly. All 168 requested universe-wide NAV report windows have been processed; coverage can still be incomplete for individual series because ambiguous, invalid or absent source records are not accepted. See `reports/universe_nav_backfill.json`.
 

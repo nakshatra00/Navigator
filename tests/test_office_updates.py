@@ -32,7 +32,7 @@ class OfficeTests(unittest.IsolatedAsyncioTestCase):
         today.start()
         self.addCleanup(today.stop)
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.root)),
-                                        base_url='http://127.0.0.1:8765')
+                                        base_url='http://127.0.0.1:8001')
         self.addAsyncCleanup(self.client.aclose)
         token = (await self.client.get('/api/security-token')).json()['csrf_token']
         self.client.headers['x-navdb-token'] = token

@@ -155,7 +155,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.base = Workspace(); self.base.setUp(); self.addCleanup(self.base.doCleanups); self.addCleanup(self.base.tearDown)
         self.base.earlier('12'); self.root = self.base.root
-        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.root)), base_url='http://127.0.0.1:8765')
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.root)), base_url='http://127.0.0.1:8001')
         self.addAsyncCleanup(self.client.aclose)
         self.client.headers['x-navdb-token'] = (await self.client.get('/api/security-token')).json()['csrf_token']
 
@@ -198,6 +198,19 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.put('/api/representatives/4', json={})).status_code, 400)
         with closing(workspace.connect(self.root)) as c: self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM growth_choice')], [(2, 1)])
         self.assertEqual([s['representative'] for s in (await self.get('/api/funds/1'))['series']], [1, 0])
+
+    async def test_api_page_describes_every_call_and_stays_on_this_computer(self):
+        spec = await self.get('/openapi.json')          # raises when a call has no description
+        self.assertIn('/api/memberships/{membership_id}', spec['paths']); self.assertNotIn('/api/{resource}', spec['paths'])
+        page = await self.client.get('/docs'); self.assertEqual(page.status_code, 200); self.assertNotIn('//', page.text.replace('<!doctype', ''))
+        for name in ('swagger-ui-bundle.js', 'swagger-ui.css', 'start.js'): self.assertEqual((await self.client.get('/docs/files/' + name)).status_code, 200)
+        for path in ('/docs', '/openapi.json', '/docs/files/start.js'): self.assertEqual((await self.client.get(path, headers={'x-shared-site': '1'})).status_code, 403)
+        self.assertEqual(spec['paths']['/api/returns/calculate']['post']['requestBody']['content']['application/json']['example']['fund_ids'], [1, 11])
+        self.assertFalse(any('example' in p for p in spec['paths']['/api/peers/{peer_id}']['delete']['parameters']))
+        for path, calls in spec['paths'].items():       # the examples that only read run as they are
+            if 'get' in calls and '{' not in path:
+                params = {p['name']: p['example'] for p in calls['get'].get('parameters', ()) if 'example' in p}
+                self.assertIn((await self.client.get(path, params=params)).status_code, (200, 400), path)
 
     async def test_upload_and_download_reach_the_new_database(self):
         text = HEAD + ''.join(f'{c};Alpha Short Term Fund;Direct Plan;Growth;;;200;{iso(125)}\n' for c in (2,))

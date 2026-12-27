@@ -42,7 +42,7 @@ class ReturnsTests(unittest.TestCase):
 
     def test_daily_history_api_and_missing_members(self):
         self.conn.commit()
-        with TestClient(create_app(self.fixture.root,8765),base_url='http://127.0.0.1:8765') as client:
+        with TestClient(create_app(self.fixture.root,8001),base_url='http://127.0.0.1:8001') as client:
             response=client.get(f'/api/peers/{self.peer}/returns-history',params={'anchor_date':'2026-03-31','start_date':'2026-10-15','end_date':'2026-10-17'})
             self.assertEqual(response.status_code,200)
             self.assertEqual(response.json()['days'][0]['funds'],[])
@@ -60,7 +60,7 @@ class ReturnsTests(unittest.TestCase):
         self.assertEqual(retrospective['days'][0]['funds'][0]['annualised_return_pct'],expected['funds'][0]['periods'][0]['annualised_return_pct'])
         with self.assertRaisesRegex(ValueError,'membership date'):
             peer_timeseries(self.conn,self.peer,'2026-03-31','2026-10-15','2026-10-17','2026-10-15')
-        with TestClient(create_app(self.fixture.root,8765),base_url='http://127.0.0.1:8765') as client:
+        with TestClient(create_app(self.fixture.root,8001),base_url='http://127.0.0.1:8001') as client:
             response=client.get(f'/api/peers/{self.peer}/returns-history',params={'anchor_date':'2026-03-31','start_date':'2026-10-15','end_date':'2026-10-15','membership_as_of':'2026-11-15'})
             self.assertEqual(response.status_code,200)
             self.assertEqual(len(response.json()['days'][0]['funds']),2)
@@ -153,7 +153,7 @@ class ReturnsTests(unittest.TestCase):
                 record=reference['periods'][0]
                 for key in ('annualised_return_pct','period_return_pct','estimated_gross_return_pct','rank','gap_to_q1_pp'):
                     self.assertEqual(displayed[key],record[key],(sample['date'],key))
-        with TestClient(create_app(self.fixture.root,8765),base_url='http://127.0.0.1:8765') as client:
+        with TestClient(create_app(self.fixture.root,8001),base_url='http://127.0.0.1:8001') as client:
             r=client.get(f'/api/peers/{self.peer}/rolling-returns',params={'period':'CUSTOM','days':28,'start_date':'2026-11-13','end_date':'2026-11-13','membership_as_of':'2026-11-15'})
             self.assertEqual(r.status_code,200)
             self.assertEqual(r.json()['days'][0]['funds'][0]['rank'],day['funds'][0]['rank'])
@@ -258,8 +258,8 @@ class ReturnsTests(unittest.TestCase):
         self.conn.execute('INSERT INTO comparison_snapshots(peer_set_id,created_at,end_date,calculation_version,request_json,result_json) VALUES(?,?,?,?,?,?)',
                           (self.peer,'2026-11-16T00:00:00+00:00','2026-11-15',legacy['calculation_version'],'{}',json.dumps(legacy)))
         self.conn.commit()
-        app=create_app(self.fixture.root,8765)
-        with TestClient(app,base_url='http://127.0.0.1:8765') as client:
+        app=create_app(self.fixture.root,8001)
+        with TestClient(app,base_url='http://127.0.0.1:8001') as client:
             saved=client.get(f'/api/peers/{self.peer}/comparisons/1')
             self.assertEqual(saved.status_code,200)
             self.assertEqual(saved.json()['result'],legacy)
@@ -309,8 +309,8 @@ class ReturnsTests(unittest.TestCase):
 
     def test_fastapi_calculate_snapshot_and_existing_crud(self):
         self.conn.commit()
-        app=create_app(self.fixture.root,8765)
-        with TestClient(app,base_url='http://127.0.0.1:8765') as client:
+        app=create_app(self.fixture.root,8001)
+        with TestClient(app,base_url='http://127.0.0.1:8001') as client:
             boot=client.get('/api/bootstrap');self.assertEqual(boot.status_code,200)
             headers={'X-Navdb-Token':boot.json()['csrf_token']}
             self.add_ter(1,'2026-10-16',0);self.conn.commit()
@@ -340,7 +340,7 @@ class ReturnsTests(unittest.TestCase):
         self.add_ter(1,'2026-11-13',0,'zero')
         self.add_ter(1,'2026-11-13',100000000,'conflict')
         self.conn.commit()
-        with TestClient(create_app(self.fixture.root,8765),base_url='http://127.0.0.1:8765') as client:
+        with TestClient(create_app(self.fixture.root,8001),base_url='http://127.0.0.1:8001') as client:
             response=client.get('/api/freshness',params={'fund_ids':'1','as_of':'2026-11-15'})
             record=response.json()['funds'][0]
             self.assertTrue(record['ter_conflict'])
@@ -351,8 +351,8 @@ class ReturnsTests(unittest.TestCase):
 
     def test_saved_anchor_dates_create_edit_archive_and_retain_snapshots(self):
         self.conn.commit()
-        app=create_app(self.fixture.root,8765)
-        with TestClient(app,base_url='http://127.0.0.1:8765') as client:
+        app=create_app(self.fixture.root,8001)
+        with TestClient(app,base_url='http://127.0.0.1:8001') as client:
             headers={'X-Navdb-Token':client.get('/api/bootstrap').json()['csrf_token']}
             created=client.post('/api/anchor-dates',headers=headers,json={'name':'Launch','anchor_date':'2026-03-31'})
             self.assertEqual(created.status_code,201)

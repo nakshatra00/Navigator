@@ -486,7 +486,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, asset.read_bytes(), mimetypes.guess_type(asset.name)[0] or 'application/octet-stream')
         if self.command != 'GET':
             origin = self.headers.get('Origin')
-            origins = {f'http://{h}' for h in allowed_hosts} | {'http://127.0.0.1:5173', 'http://localhost:5173'}
+            origins = {f'http://{h}' for h in allowed_hosts} | {'http://127.0.0.1:8081', 'http://localhost:8081'}
             if origin and origin not in origins:
                 raise APIError('Cross-origin writes are not allowed.', 403)
             if not secrets.compare_digest(self.headers.get('X-Navdb-Token', ''), self.server.token):
@@ -557,7 +557,7 @@ class Handler(BaseHTTPRequestHandler):
     do_PUT = handle_request
 
 
-def make_server(root=DEFAULT_ROOT, port=8765):
+def make_server(root=DEFAULT_ROOT, port=8001):
     conn = connect(root)
     conn.close()
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
@@ -567,7 +567,7 @@ def make_server(root=DEFAULT_ROOT, port=8765):
     return server
 
 
-def serve(root=DEFAULT_ROOT, port=8765):
+def serve(root=DEFAULT_ROOT, port=8001):
     server = make_server(root, port)
     print(f'NAV workspace: http://127.0.0.1:{server.server_port}', flush=True)
     print('Local access only. Press Ctrl+C to stop.', flush=True)
