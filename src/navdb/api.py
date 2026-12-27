@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from .core import DEFAULT_ROOT, audit, now
 from .returns import calculate, compare, parse_day, period_anchors, peer_timeseries, save_snapshot
+from .nav_download import nav_history, point_to_point
 from .web import APIError, attachment, bootstrap, export_data, fund_detail, funds, integer, mutate, peer_detail, peers, rows, taxonomy
 
 from .workspace import connect, snapshot_result
@@ -164,6 +165,18 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 8001):
         try:
             if not conn.execute('SELECT 1 FROM nav_series WHERE id=?',(series_id,)).fetchone(): raise APIError('Series not found.',404)
             return rows(conn,'SELECT valuation_date date,raw_value value,source_id,source_row FROM nav_observations WHERE series_id=? ORDER BY valuation_date',(series_id,))
+        finally: conn.close()
+
+    @app.get('/api/nav/point-to-point')
+    def get_point_to_point(fund_ids:str,start:str,end:str):
+        conn=connection()
+        try: return point_to_point(conn,fund_ids,start,end)
+        finally: conn.close()
+
+    @app.get('/api/nav/history')
+    def get_nav_history(fund_ids:str,start:str,end:str):
+        conn=connection()
+        try: return nav_history(conn,fund_ids,start,end)
         finally: conn.close()
 
     @app.get('/api/issues')

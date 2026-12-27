@@ -11,6 +11,8 @@ from datetime import date, timedelta
 from .core import now
 
 VERSION = 'simple-annualised-ter-gross-ranked-quartiles-v5'
+CARRIED = 'A disclosed rate was carried forward for more than seven days; check for missing source reports.'
+REDEFINED = 'The published TER definition changed during this period.'
 
 
 def parse_day(value):
@@ -126,8 +128,8 @@ def average_ter(conn, fund_id, start, end, preloaded=None):
         segments.append(segment)
     versions=sorted({s['definition_version'] for s in segments})
     warnings=[]
-    if max_age>7: warnings.append('A disclosed rate was carried forward for more than seven days; check for missing source reports.')
-    if len(versions)>1: warnings.append('The published TER definition changed during this period.')
+    if max_age>7: warnings.append(CARRIED)
+    if len(versions)>1: warnings.append(REDEFINED)
     coverage={'start_date':first.isoformat(),'end_date':end,'days':days,'max_carry_days':max_age,
               'last_disclosure_date':selected[-1], 'segments':segments,'definition_versions':versions,'warnings':warnings}
     return weighted/days/100000000, coverage, None
@@ -188,7 +190,7 @@ def calculate(conn, fund_ids, end_date, anchors, lookup=None):
     return {'end_date':end_date,'anchors':checked,'funds':output,'calculation_version':VERSION}
 
 
-def compare(conn, peer_id, end_date, anchors, membership_as_of=None, lookup=None, ranking_basis='annualised'):
+def compare(conn, peer_id, end_date, anchors, membership_as_of=None, lookup=None, ranking_basis='annualised', sign=True):
     if ranking_basis not in ('annualised', 'period'): raise ValueError('Invalid ranking return basis.')
     net_field='period_return_pct' if ranking_basis=='period' else 'annualised_return_pct'
     gross_field='estimated_gross_period_return_pct' if ranking_basis=='period' else 'estimated_gross_return_pct'
@@ -227,14 +229,56 @@ def compare(conn, peer_id, end_date, anchors, membership_as_of=None, lookup=None
             record['gross_gap_to_median_pp']=value-g2 if value is not None and g2 is not None else None
             record['gross_gap_to_q3_pp']=value-g3 if value is not None and g3 is not None else None
             record['gross_gap_to_q4_pp']=value-gross_threshold['q4'] if value is not None and gross_threshold['q4'] is not None else None
-    result['signature']=hashlib.sha256(json.dumps(result,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+    if sign: result['signature']=hashlib.sha256(json.dumps(result,sort_keys=True,separators=(',',':'),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
     return result
+
+
+class RunningTer:
+    """average_ter for many periods of one fund. Running totals replace adding up every disclosure again for each day.
+
+    The average, warnings and reasons are the same. The coverage leaves out the disclosures behind them."""
+    def __init__(self,history):
+        grouped={}
+        for row in history: grouped.setdefault(row['observation_date'],[]).append(row)
+        reports=list(grouped.values())
+        self.days=[parse_day(day).toordinal() for day in grouped]
+        self.rates=[rows[0]['total_ter_scaled'] for rows in reports]
+        self.conflicts=[len({row['total_ter_scaled'] for row in rows})>1 for rows in reports]
+        versions=[rows[0]['definition_version'] for rows in reports]
+        # Totals before each disclosure: rate x days, days carried beyond a week, conflicts and definition changes.
+        self.weighted=[0];self.late=[0];self.conflicting=[0];self.changes=[0]
+        for i,rate in enumerate(self.rates):
+            length=self.days[i+1]-self.days[i] if i+1<len(self.days) else 0
+            self.weighted.append(self.weighted[-1]+rate*length)
+            self.late.append(self.late[-1]+max(0,length-8))
+            self.conflicting.append(self.conflicting[-1]+self.conflicts[i])
+            self.changes.append(self.changes[-1]+(i>0 and versions[i]!=versions[i-1]))
+
+    def before(self,day):
+        """Rate x days, and days carried beyond a week, up to the day before."""
+        i=bisect_right(self.days,day-1)-1
+        if i<0: return 0,0
+        length=day-self.days[i]
+        return self.weighted[i]+self.rates[i]*length,self.late[i]+max(0,length-8)
+
+    def average(self,start,end):
+        first=parse_day(start).toordinal()+1;last=parse_day(end).toordinal()
+        i=bisect_right(self.days,first)-1;j=bisect_right(self.days,last)-1
+        if last<first or i<0: return None,None,'No Direct-plan TER disclosure on or before the first covered day.'
+        if self.conflicting[j+1]>self.conflicting[i]:
+            day=date.fromordinal(self.days[self.conflicts.index(True,i)]).isoformat()
+            return None,None,f'Conflicting Direct-plan TER disclosures on {day}.'
+        (weighted_before,late_before),(weighted,late)=self.before(first),self.before(last+1)
+        warnings=[]
+        if late>late_before: warnings.append(CARRIED)
+        if self.changes[j+1]>self.changes[i+1]: warnings.append(REDEFINED)
+        return (weighted-weighted_before)/(last-first+1)/100000000,{'warnings':warnings},None
 
 
 class HistoryLookup:
     """Load each fund's relevant NAV and TER reports once per batch of days."""
     def __init__(self,conn,peer_id,first_anchor,last_day):
-        self.conn=conn;self.navs={};self.expenses={};self.ter_cache={}
+        self.navs={};self.expenses={};self.ter_cache={}
         members=conn.execute('''SELECT DISTINCT f.id,s.id series_id FROM peer_set_memberships m
             JOIN funds f ON f.id=m.fund_id LEFT JOIN plans p ON p.fund_id=f.id AND p.plan_type='DIRECT'
             LEFT JOIN nav_series s ON s.plan_id=p.id AND s.option_type='GROWTH' AND s.representative=1
@@ -247,7 +291,7 @@ class HistoryLookup:
                     WHERE n.series_id=? AND n.valuation_date BETWEEN ? AND ? ORDER BY n.valuation_date''',
                     (series,(first_anchor-timedelta(days=7)).isoformat(),last_day))]
                 self.navs[series]=([r['valuation_date'] for r in navrows],navrows)
-            self.expenses[fund]=ter_history(conn,fund,last_day)
+            self.expenses[fund]=RunningTer(ter_history(conn,fund,last_day))
 
     def nav(self,series,target):
         dates,rows=self.navs.get(series,([],[]));i=bisect_right(dates,target)-1
@@ -256,7 +300,7 @@ class HistoryLookup:
     def ter(self,fund,start,end):
         key=(fund,start,end)
         if key not in self.ter_cache:
-            self.ter_cache[key]=average_ter(self.conn,fund,start,end,preloaded=self.expenses.get(fund,[]))
+            self.ter_cache[key]=self.expenses[fund].average(start,end)
         return self.ter_cache[key]
 
 
@@ -300,7 +344,7 @@ def peer_timeseries(conn, peer_id, anchor_date, start_date, end_date, membership
         if not has_members:
             days.append({'date':day,'requested_start_date':requested_anchor,'funds':[],'net_eligible_funds':0,'gross_eligible_funds':0,'net_thresholds':None,'gross_thresholds':None})
             continue
-        result=compare(conn,peer_id,day,[{'key':'1D' if rolling_period=='1D' else 'ROLLING' if rolling_period else 'ANCHOR','anchor_date':requested_anchor}],membership_as_of=member_date,lookup=lookup,ranking_basis='period' if rolling_period=='1Y' else 'annualised')
+        result=compare(conn,peer_id,day,[{'key':'1D' if rolling_period=='1D' else 'ROLLING' if rolling_period else 'ANCHOR','anchor_date':requested_anchor}],membership_as_of=member_date,lookup=lookup,ranking_basis='period' if rolling_period=='1Y' else 'annualised',sign=False)
         records=[]
         for fund in result['funds']:
             funds[fund['fund_id']]={'id':fund['fund_id'],'name':fund['fund_name'],'amfi_code':fund['amfi_code']}

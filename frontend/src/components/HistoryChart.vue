@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { formatDate } from '../api.js'
 import { dateTicks, historyIndex, lineRuns, niceTicks, rankTicks } from '../chartHistory.js'
 // series: {id, name, label, color, own, dashed, values}, one value for each date
-const props=defineProps({dates:Array,series:Array,kind:String,zero:Boolean,focus:[Number,String],shown:Function,label:String,empty:Array})
+const props=defineProps({dates:Array,series:Array,kind:String,zero:Boolean,focus:[Number,String],shown:Function,label:String,empty:Array,spread:Array})
 const box=ref(null),width=ref(900),height=ref(400),hover=ref(null)
 const pad={top:14,bottom:30,left:62}
 const right=computed(()=>props.series.some(s=>s.label)?38:16)
@@ -15,6 +15,7 @@ const rank=computed(()=>props.kind==='rank')
 const ticks=computed(()=>{
   let min=Infinity,max=-Infinity
   for(const s of props.series)for(const v of s.values)if(v!=null&&Number.isFinite(v)){if(v<min)min=v;if(v>max)max=v}
+  for(const b of props.spread||[])if(b){min=Math.min(min,b[0]);max=Math.max(max,b[1])}
   if(min===Infinity)return []
   if(rank.value)return rankTicks(Math.max(max,2))
   if(props.zero){min=Math.min(0,min);max=Math.max(0,max)}
@@ -42,6 +43,7 @@ const endLabels=computed(()=>{
   return list
 })
 const bands=computed(()=>lineRuns((props.empty||[]).map(e=>e?1:null)).map(run=>({x:x(Math.max(0,run[0]-.5)),width:x(Math.min(props.dates.length-1,run.at(-1)+.5))-x(Math.max(0,run[0]-.5))})))
+const areas=computed(()=>ticks.value.length&&props.spread?lineRuns(props.spread.map(b=>b?1:null)).map(run=>[...run.map(i=>`${x(i).toFixed(1)},${y(props.spread[i][1]).toFixed(1)}`),...run.slice().reverse().map(i=>`${x(i).toFixed(1)},${y(props.spread[i][0]).toFixed(1)}`)].join(' ')):[])
 const tip=computed(()=>{
   if(hover.value===null)return null
   const rows=props.series.map(s=>({...s,value:s.values[hover.value]}))
@@ -63,6 +65,7 @@ function key(event){
     <svg v-if="ticks.length" :viewBox="`0 0 ${width} ${height}`" tabindex="0" role="slider" :aria-label="`${label}. Use the arrow keys to read each date.`" aria-valuemin="0" :aria-valuemax="dates.length-1" :aria-valuenow="hover??dates.length-1" :aria-valuetext="tip?`${formatDate(dates[hover])}: ${tip.rows.map(r=>`${r.name} ${shown(r.value)}`).join(', ')}`:formatDate(dates.at(-1))"
       @pointermove="point" @pointerdown="point" @pointerleave="e=>{if(e.pointerType==='mouse')hover=null}" @keydown="key" @blur="hover=null">
       <rect v-for="(b,i) in bands" :key="`b${i}`" :x="b.x" :y="pad.top" :width="b.width" :height="height-pad.top-pad.bottom" class="band" />
+      <polygon v-for="(a,i) in areas" :key="`a${i}`" :points="a" class="spread" />
       <g v-for="t in ticks" :key="t"><line :x1="pad.left" :x2="width-right" :y1="y(t)" :y2="y(t)" :class="{base:t===0&&!rank}" /><text :x="pad.left-12" :y="y(t)+4" text-anchor="end">{{ tickText(t) }}</text></g>
       <text v-for="m in dateMarks" :key="m.i" :x="x(m.i)" :y="height-8" :text-anchor="m.i===0?'start':'middle'">{{ m.text }}</text>
       <g v-for="s in lines" :key="s.id" :class="{faded:focus!=null&&s.id!==focus}"><template v-for="(run,i) in s.runs" :key="i"><polyline v-if="run.length>1" :points="run.join(' ')" :stroke="s.color" :stroke-width="s.own||s.id===focus?3:s.dashed?1.5:2" :stroke-dasharray="s.dashed||null" /><circle v-else :cx="run[0].split(',')[0]" :cy="run[0].split(',')[1]" r="4" :fill="s.color" /></template></g>
@@ -80,7 +83,7 @@ line { stroke:#e7eaee } .base { stroke:#aab1bc } .cross { stroke:#8b94a3 }
 text { font-size:13px; fill:var(--subtle); font-variant-numeric:tabular-nums } .end { font-weight:600 }
 polyline { fill:none; stroke-linejoin:round; stroke-linecap:round }
 g { transition:opacity .12s } .faded { opacity:.22 }
-.band { fill:#f0f1f4 }
+.band { fill:#f0f1f4 } .spread { fill:#e9ebf0 }
 .none { display:grid; place-items:center; height:100%; color:var(--subtle) }
 .tip { position:absolute; top:10px; z-index:2; pointer-events:none; min-width:190px; padding:10px 12px; background:white; border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 22px #1f101522; font-size:13px }
 .tip strong { display:block; margin-bottom:4px }

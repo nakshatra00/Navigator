@@ -3,15 +3,20 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, formatDate, queryString } from '../api.js'
 import { PRESETS } from '../anchorSelection.js'
 import { downloadRows } from '../csv.js'
+import { code as amfi, day as dateCell, fileName, percent, points, saveExcel } from '../xlsx.js'
 import { auditReturn } from '../returnAudit.js'
 import { ownFundGaps, shortNames, thresholdBasis, thresholdValues } from '../insights.js'
 import { sortFunds } from '../sorting.js'
 import { useMenus } from '../menus.js'
 import HistoryChart from './HistoryChart.vue'
+import Icon from './Icon.vue'
 import Modal from './Modal.vue'
+import RangeBar from './RangeBar.vue'
 
 const props=defineProps({peerId:Number,bootstrap:Object})
 const emit=defineEmits(['managePeer'])
+// Five years load at once, so dragging needs nothing new. NAVs start in April 2006.
+const YEARS5=1825,EARLIEST='2006-04-01'
 const today=props.bootstrap.today,latest=computed(()=>props.bootstrap.latest_nav_date||props.bootstrap.settings.end)
 function shift(day,n){const d=new Date(`${day}T00:00:00Z`);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
 const days=(from,to)=>Math.round((Date.parse(`${to}T00:00:00Z`)-Date.parse(`${from}T00:00:00Z`))/86400000)+1
@@ -22,12 +27,10 @@ useMenus(root)
 const mode=ref('rolling'),basis=ref('gross')
 const period=ref('1Y'),customDays=ref(30)
 const start=ref('FYTD'),customStart=ref(''),saved=ref([])
-const movingRange=ref('90'),sinceRange=ref('all'),from=ref(''),to=ref('')
-const range=computed({get:()=>mode.value==='since'?sinceRange.value:movingRange.value,set:v=>{if(mode.value==='since')sinceRange.value=v;else movingRange.value=v}})
-const ranges=[['30','Last 30 days'],['90','Last 90 days'],['182','Last 6 months'],['365','Last year'],['1095','Last 3 years'],['1825','Last 5 years']]
+const oldest=ref('') // The earliest day asked for, when five years are not enough.
 const membership=ref('today'),membershipDate=ref(today)
 const result=ref(null),busy=ref(false),error=ref(''),progress=ref('')
-const selected=ref([]),lines=ref(['q1']),zero=ref(false),focus=ref(null),amcs=ref({}),tableOpen=ref(false),inspection=ref(null)
+const selected=ref([]),lines=ref(['q1','median']),zero=ref(false),focus=ref(null),amcs=ref({}),tableOpen=ref(false),inspection=ref(null)
 
 const oneYear=computed(()=>result.value?.rolling_period==='1Y')
 const daily=computed(()=>result.value?.mode==='daily')
@@ -59,7 +62,32 @@ function shown(v,k=kind.value){
 }
 const tone=v=>v==null||Math.abs(v)<0.005?'':v>0?'up':'down'
 
-const records=computed(()=>(result.value?.days||[]).map(d=>({...d,byId:Object.fromEntries(d.funds.map(f=>[f.fund_id,f]))})))
+const allRecords=computed(()=>(result.value?.days||[]).map(d=>({...d,byId:Object.fromEntries(d.funds.map(f=>[f.fund_id,f]))})))
+const allDates=computed(()=>allRecords.value.map(d=>d.date))
+// The part of the loaded days on the chart. Dragging changes this only, so nothing is calculated again.
+const win=ref([0,0]),shownRange=computed(()=>{const n=allRecords.value.length-1;return win.value[1]>n?[Math.max(0,n-364),n]:win.value})
+const records=computed(()=>allRecords.value.slice(shownRange.value[0],shownRange.value[1]+1))
+const spans=computed(()=>[...[['3M',91],['6M',182],['1Y',365],['3Y',1096],['5Y',YEARS5]].filter(([,n])=>n<allRecords.value.length),['All',1e6]])
+const setSpan=n=>{const end=allRecords.value.length-1;win.value=[Math.max(0,end-n+1),end]}
+const isSpan=n=>{const end=allRecords.value.length-1;return shownRange.value[1]===end&&shownRange.value[0]===Math.max(0,end-n+1)}
+const loadedFrom=computed(()=>allDates.value[0]),canLoadOlder=computed(()=>result.value&&result.value.mode!=='since'&&loadedFrom.value>EARLIEST)
+function loadOlder(){const next=shift(loadedFrom.value,-YEARS5);oldest.value=next<EARLIEST?EARLIEST:next;run()}
+let dateTimer
+// Date boxes report each part as it is typed, so wait a moment.
+function typeDate(side,value){
+  clearTimeout(dateTimer)
+  dateTimer=setTimeout(()=>{
+    if(!validDate(value)||!allDates.value.length)return
+    const [a,b]=shownRange.value,at=days(loadedFrom.value,value)-1,end=allDates.value.length-1
+    // A last date before the first one moves the whole time frame, and the other way round.
+    if(side==='to'){const to=Math.max(1,Math.min(end,at));win.value=[a<to?a:Math.max(0,to-(b-a)),to]}
+    else if(at<0&&canLoadOlder.value){oldest.value=value<EARLIEST?EARLIEST:value;run(oldest.value)}
+    else{const from=Math.max(0,Math.min(end-1,at));win.value=[from,b>from?b:Math.min(end,from+b-a)]}
+  },600)
+}
+const ownValues=computed(()=>allRecords.value.map(d=>d.byId[own.value?.id]?.[field.value]??null))
+// Best to worst fund on each day, behind your fund.
+const spread=computed(()=>kind.value==='rank'?null:records.value.map(d=>{const v=d.funds.map(f=>f[field.value]).filter(Number.isFinite);return v.length>1?[Math.min(...v),Math.max(...v)]:null}))
 const dates=computed(()=>records.value.map(d=>d.date))
 const last=computed(()=>records.value.at(-1))
 const isOwn=fund=>fund.name.toLowerCase().includes('aditya birla')
@@ -97,6 +125,7 @@ const aboveQ1=computed(()=>{
   const gaps=records.value.map(d=>d.byId[own.value?.id]?.[`${basis.value==='gross'?'gross_':''}gap_to_q1_pp`]).filter(v=>v!=null)
   return gaps.length?{days:gaps.filter(v=>v>=0).length,of:gaps.length}:null
 })
+const averageRank=computed(()=>{const r=records.value.map(d=>d.byId[own.value?.id]?.[basis.value==='gross'?'gross_rank':'rank']).filter(v=>v!=null);return r.length?(r.reduce((a,b)=>a+b,0)/r.length).toFixed(1):null})
 const ownReturn=computed(()=>{const gross=basis.value==='gross',r=ownNow.value;return oneYear.value||daily.value?r?.[gross?'estimated_gross_period_return_pct':'period_return_pct']:r?.[gross?'estimated_gross_return_pct':'annualised_return_pct']})
 const viewName=computed(()=>{
   const r=result.value
@@ -133,22 +162,36 @@ function exportCsv(){
     ...records.value.map(d=>[formatDate(d.date),...(moving?[formatDate(d.requested_start_date)]:[]),...shownFunds.value.map(f=>cell(d.byId[f.id]?.[field.value]))])],`${name}-${field.value}.csv`)
 }
 
+// Every fund, for the dates on the chart, with a second sheet that says what the figures are.
+const exporting=ref(false)
+async function exportExcel(){
+  const r=result.value,moving=r.mode!=='since',cell={rank:v=>v??null,gap:points,percent}[kind.value]
+  const list=[...funds.value].sort((a,b)=>isOwn(b)-isOwn(a)),cuts=lineSource.value?quartiles:[],source=lineSource.value
+  const rows=[['Date',...(moving?['Counted from']:[]),...list.map(f=>f.name),...cuts.map(q=>`${q[1]} cutoff`)],['AMFI code',...(moving?[null]:[]),...list.map(f=>amfi(f.amfi_code))],
+    ...records.value.map(d=>[dateCell(d.date),...(moving?[dateCell(d.requested_start_date)]:[]),...list.map(f=>cell(d.byId[f.id]?.[field.value])),...cuts.map(q=>percent(d[source]?.[q[0]]))])]
+  const what=measure.value==='ter'?measureName.value:`${measureName.value}, ${basis.value==='gross'?'estimated gross':'net'}`
+  const about=[['Returns history',null],['Peer set',r.peer_set.name],['View',viewName.value],['Shown',what],['From',dateCell(dates.value[0])],['To',dateCell(dates.value.at(-1))],
+    ['Funds compared',r.membership_as_of?dateCell(r.membership_as_of):'Peer set on each date'],['Annualised','Period return × 365 ÷ days between the two NAVs'],['Estimated gross','Net return plus the average TER over the period'],['Gaps','In percentage points'],['NAVs used','Latest published in the seven days up to each date']]
+  exporting.value=true;error.value=''
+  try{await saveExcel([{name:'Returns history',rows,heads:2,left:moving?2:1},{name:'Details',rows:about,heads:1}],fileName(r.peer_set.name,viewName.value,measureName.value,dates.value[0],'to',dates.value.at(-1)))}
+  catch(e){error.value=e.message}finally{exporting.value=false}
+}
+
 // Everything that needs a new calculation. The rest only changes what is drawn.
-const request=computed(()=>JSON.stringify([props.peerId,latest.value,mode.value,mode.value==='rolling'&&[period.value,period.value==='CUSTOM'&&customDays.value],mode.value==='since'&&[start.value,start.value==='CUSTOM'&&customStart.value],range.value,range.value==='custom'&&[from.value,to.value],membership.value,membership.value==='custom'&&membershipDate.value]))
+const request=computed(()=>JSON.stringify([props.peerId,latest.value,mode.value,mode.value==='rolling'&&[period.value,period.value==='CUSTOM'&&customDays.value],mode.value==='since'&&[start.value,start.value==='CUSTOM'&&customStart.value],membership.value,membership.value==='custom'&&membershipDate.value]))
 let runRequest=0,timer,loadedPeer=null
 // Results already worked out, so going back to a view is instant. New data clears them.
 const done=new Map()
 watch(()=>props.bootstrap,()=>{done.clear();clearTimeout(timer);timer=setTimeout(run,300)})
-watch(range,value=>{if(value==='custom'&&result.value){from.value=result.value.start_date;to.value=result.value.end_date}},{flush:'sync'})
 watch(request,()=>{clearTimeout(timer);timer=setTimeout(run,300)})
-async function run(){
+async function run(showFrom){
   const current=++runRequest,wanted=mode.value,moving=wanted!=='since'
-  if(mode.value==='since'&&start.value==='CUSTOM'&&!validDate(customStart.value)||range.value==='custom'&&!(validDate(from.value)&&validDate(to.value))||membership.value==='custom'&&!validDate(membershipDate.value)){busy.value=false;return}
+  if(mode.value==='since'&&start.value==='CUSTOM'&&!validDate(customStart.value)||membership.value==='custom'&&!validDate(membershipDate.value)){busy.value=false;return}
   error.value='';busy.value=true;progress.value=''
   try{
     const code=wanted==='daily'?'1D':period.value
     if(code==='CUSTOM'&&wanted==='rolling'&&(!Number.isInteger(Number(customDays.value))||customDays.value<1||customDays.value>36500))throw new Error('The rolling period must be between 1 and 36,500 days.')
-    const end=range.value==='custom'?to.value:latest.value
+    const end=latest.value
     let anchor=null
     if(!moving){
       if(start.value==='CUSTOM')anchor=customStart.value
@@ -156,43 +199,47 @@ async function run(){
       else anchor=(await api(`/returns/anchors?${queryString({end_date:end,periods:start.value})}`))[0].anchor_date
       if(!anchor)throw new Error('Choose a start date.')
     }
-    let first=range.value==='custom'?from.value:range.value==='all'?shift(anchor,1):shift(end,1-Number(range.value))
-    if(!moving&&first<=anchor)first=shift(anchor,1)
-    if(first>end)throw new Error(moving||range.value==='custom'&&from.value>to.value?'The first date must be on or before the last date.':'The start date must be before the last date shown.')
-    const total=days(first,end)
-    if(total>10000)throw new Error('Choose at most 10,000 days.')
+    const first=moving?oldest.value||shift(end,1-YEARS5):shift(anchor,1)
+    if(first>end)throw new Error('The start date must be before the last date shown.')
     const members=membership.value==='today'?today:membership.value==='custom'?membershipDate.value:''
-    const key=JSON.stringify([props.peerId,wanted,code,code==='CUSTOM'&&customDays.value,anchor,first,end,members])
-    let next=done.get(key)||null;const fundMap=new Map((next?.funds||[]).map(f=>[f.id,f]))
-    for(let day=first;!done.has(key)&&day<=end;){
-      const stop=shift(day,89)<end?shift(day,89):end
-      const query=moving?{period:code,days:code==='CUSTOM'?customDays.value:''}:{anchor_date:anchor}
-      const part=await api(`/peers/${props.peerId}/${moving?'rolling-returns':'returns-history'}?${queryString({...query,start_date:day,end_date:stop,membership_as_of:members})}`)
-      if(current!==runRequest)return
-      if(!next)next={...part,days:[]}
-      next.days.push(...part.days);part.funds.forEach(f=>fundMap.set(f.id,f))
-      if(total>90)progress.value=`${next.days.length} of ${total} days`
-      day=shift(stop,1)
+    const key=JSON.stringify([props.peerId,wanted,code,code==='CUSTOM'&&customDays.value,anchor,end,members])
+    // Only the days not loaded yet are calculated.
+    let next=done.get(key)
+    if(!next||next.start_date>first){
+      const stop=next?shift(next.start_date,-1):end,total=days(first,stop),fundMap=new Map((next?.funds||[]).map(f=>[f.id,f])),added=[];let head=next
+      if(total>10000)throw new Error('Choose at most 10,000 days.')
+      for(let from=first;from<=stop;){
+        const to=shift(from,365)<stop?shift(from,365):stop
+        const query=moving?{period:code,days:code==='CUSTOM'?customDays.value:''}:{anchor_date:anchor}
+        const part=await api(`/peers/${props.peerId}/${moving?'rolling-returns':'returns-history'}?${queryString({...query,start_date:from,end_date:to,membership_as_of:members})}`)
+        if(current!==runRequest)return
+        head||=part;added.push(...part.days);part.funds.forEach(f=>fundMap.set(f.id,f))
+        if(total>366)progress.value=`${added.length.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')} days`
+        from=shift(to,1)
+      }
+      next={...head,mode:wanted,start_date:first,end_date:end,days:[...added,...(next?.days||[])],funds:[...fundMap.values()]}
     }
     const newPeer=loadedPeer!==props.peerId
     if(newPeer)amcs.value=Object.fromEntries((await api(`/peers/${props.peerId}?as_of=${today}`)).memberships.map(m=>[m.fund_id,m.amc]))
     if(current!==runRequest)return
-    Object.assign(next,{mode:wanted,start_date:first,end_date:end,funds:[...fundMap.values()]})
-    done.set(key,next);if(done.size>8)done.delete(done.keys().next().value)
+    done.delete(key);done.set(key,next);if(done.size>8)done.delete(done.keys().next().value)
     inspection.value=null;focus.value=null
-    const kept=newPeer?[]:selected.value.filter(id=>fundMap.has(id)),none=!newPeer&&result.value&&!selected.value.length
+    // Keep the dates on the chart. Another view, or a new last date, starts on its own.
+    const kept=result.value?.mode===wanted&&moving&&result.value.end_date===end?[validDate(showFrom)?showFrom:dates.value[0],dates.value.at(-1)].map(d=>Math.max(0,days(next.start_date,d)-1)):null
+    const here=new Set(next.funds.map(f=>f.id)),ids=newPeer?[]:selected.value.filter(id=>here.has(id)),none=!newPeer&&result.value&&!selected.value.length
     result.value=next;loadedPeer=props.peerId
-    selected.value=kept.length||none?kept:startingFunds()
+    if(kept)win.value=kept;else setSpan(moving?365:1e6)
+    selected.value=ids.length||none?ids:startingFunds()
   }catch(e){if(current===runRequest)error.value=e.message}finally{if(current===runRequest){busy.value=false;progress.value=''}}
 }
-// Your fund and the three that lead the peer set on the last date.
+// Your fund, or the three that lead the peer set on the last date when it has none.
 function startingFunds(){
   const rank=basis.value==='gross'?'gross_rank':'rank',day=last.value
   const leaders=sortFunds(result.value.funds.filter(f=>!isOwn(f)),f=>day?.byId[f.id]?.[rank])
-  return [...(own.value?[own.value]:[]),...leaders.slice(0,3)].map(f=>f.id)
+  return (own.value?[own.value]:leaders.slice(0,3)).map(f=>f.id)
 }
 onMounted(async()=>{try{saved.value=(await api('/anchor-dates')).filter(a=>!a.archived)}catch(e){error.value=e.message}run()})
-onUnmounted(()=>{clearTimeout(timer);runRequest++})
+onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
 </script>
 
 <template>
@@ -202,9 +249,8 @@ onUnmounted(()=>{clearTimeout(timer);runRequest++})
       <span v-if="result" class="quiet">{{ result.funds.length }} funds</span>
       <span v-if="memberNote" class="note-pill">{{ memberNote }}</span>
       <div class="tools">
+        <button type="button" class="excel" title="Every fund, for the dates on the chart" :disabled="!result||busy||exporting" @click="exportExcel"><Icon name="download" :size="15" />Export to Excel</button>
         <div class="switch" role="group" aria-label="Net or gross returns"><button v-for="b in ['net','gross']" :key="b" type="button" :aria-pressed="basis===b" @click="basis=b">{{ b==='net'?'Net':'Gross' }}</button></div>
-        <select v-model="range" class="pick" aria-label="Dates to show"><option v-if="mode==='since'" value="all">All days since</option><option v-for="r in ranges" :key="r[0]" :value="r[0]">{{ r[1] }}</option><option value="custom">Choose dates</option></select>
-        <template v-if="range==='custom'"><label class="as-of">From<input v-model="from" type="date" /></label><label class="as-of">To<input v-model="to" type="date" /></label></template>
         <details class="menu"><summary>More</summary><div>
           <label class="stack">Funds to compare<select v-model="membership"><option value="today">Today’s peer set</option><option value="historical">Peer set on each date</option><option value="custom">Peer set on another date</option></select></label>
           <label v-if="membership==='custom'" class="stack">Peer set date<input v-model="membershipDate" type="date" /></label>
@@ -224,20 +270,22 @@ onUnmounted(()=>{clearTimeout(timer);runRequest++})
     <div v-if="busy&&!result" class="comparison-loader" role="status"><span>Calculating returns…</span><i v-for="row in 4" :key="row" aria-hidden="true"></i></div>
     <div v-if="result" class="results" :class="{busy}">
       <section v-if="own" class="own" aria-label="Your fund">
-        <div><small>Your fund · {{ viewName }} · {{ formatDate(result.end_date) }}</small><strong>{{ own.name }}</strong><small v-if="ownNow?.unavailable_reason">{{ ownNow.unavailable_reason }}</small></div>
+        <div><small>Your fund · {{ viewName }} · {{ formatDate(last?.date) }}</small><strong>{{ own.name }}</strong><small v-if="ownNow?.unavailable_reason">{{ ownNow.unavailable_reason }}</small></div>
         <div><small>Rank</small><strong>{{ shown(ownNow?.[basis==='gross'?'gross_rank':'rank'],'rank') }} <em v-if="eligible">of {{ eligible }}</em></strong></div>
         <div><small>{{ basis==='gross'?'Gross':'Net' }} {{ oneYear?'return':daily?'change':'annualised' }}</small><strong>{{ shown(ownReturn,'percent') }}</strong></div>
         <div v-for="gap in ownGaps" :key="gap.key"><small>Gap to {{ gap.key.toUpperCase() }}</small><strong :class="tone(gap.value)">{{ shown(gap.value,'gap') }}<em v-if="gap.value!=null"> pp</em></strong></div>
+        <div v-if="averageRank" class="split"><small>Average rank</small><strong>{{ averageRank }} <em>in this time frame</em></strong></div>
         <div v-if="aboveQ1"><small>At or above Q1</small><strong>{{ aboveQ1.days }} <em>of {{ aboveQ1.of }} days</em></strong></div>
       </section>
       <p v-if="emptyCount" class="data-note">The peer set had no funds on {{ emptyCount }} of {{ records.length }} days. They are shaded on the chart.</p>
       <div class="card">
         <div class="graph">
-          <div class="graph-head"><select v-model="measure" class="measure" aria-label="What to show"><option v-for="m in measures" :key="m[0]" :value="m[0]">{{ m[1] }}</option></select><span role="status">{{ busy?`Calculating… ${progress}`:`${daily?'':`${viewName} · `}${formatDate(result.start_date)} to ${formatDate(result.end_date)}` }}</span></div>
-          <div class="graph-body"><HistoryChart :dates="dates" :series="series" :kind="kind" :zero="zero" :focus="focus" :shown="shown" :empty="emptyDays" :label="`${measureName}, ${viewName}`" /></div>
+          <div class="graph-head"><select v-model="measure" class="measure" aria-label="What to show"><option v-for="m in measures" :key="m[0]" :value="m[0]">{{ m[1] }}</option></select><span v-show="!busy" class="dates"><input type="date" :value="dates[0]" :min="canLoadOlder?EARLIEST:loadedFrom" :max="dates.at(-1)" aria-label="First date shown" @input="typeDate('from',$event.target.value)" />to<input type="date" :value="dates.at(-1)" :min="dates[0]" :max="allDates.at(-1)" aria-label="Last date shown" @input="typeDate('to',$event.target.value)" /></span><span role="status">{{ busy?`Calculating… ${progress}`:'' }}</span><span v-if="spread" class="key"><i></i>Best to worst fund</span><span class="spans" role="group" aria-label="Time frame"><button v-for="s in spans" :key="s[0]" type="button" :aria-pressed="isSpan(s[1])" @click="setSpan(s[1])">{{ s[0] }}</button><button v-if="canLoadOlder" type="button" class="older" :disabled="busy" @click="loadOlder">Load earlier years</button></span></div>
+          <div class="graph-body"><HistoryChart :dates="dates" :series="series" :kind="kind" :zero="zero" :focus="focus" :shown="shown" :empty="emptyDays" :spread="spread" :label="`${measureName}, ${viewName}`" /></div>
+          <RangeBar v-if="allDates.length>13" :dates="allDates" :values="ownValues" :model-value="shownRange" @update:model-value="win=$event" />
         </div>
         <aside aria-label="Funds on the chart">
-          <div class="aside-head"><label><input v-model="all" type="checkbox" :indeterminate="selected.length>0&&!all" /><strong>Funds</strong></label><span>{{ formatDate(result.end_date,true) }}</span></div>
+          <div class="aside-head"><label><input v-model="all" type="checkbox" :indeterminate="selected.length>0&&!all" /><strong>Funds</strong></label><span>{{ formatDate(last?.date,true) }}</span></div>
           <div class="fund-list" @pointerleave="focus=null"><label v-for="fund in funds" :key="fund.id" :class="{mine:isOwn(fund),off:!selected.includes(fund.id)}" :title="fund.name" @pointerenter="focus=selected.includes(fund.id)?fund.id:null"><input v-model="selected" type="checkbox" :value="fund.id" :style="{accentColor:color(fund)}" /><span>{{ names[fund.id] }}</span><b>{{ shown(latestValue(fund)) }}</b></label></div>
           <div v-if="lineSource" class="quartiles"><label v-for="[key,label,dash] in quartiles" :key="key"><input v-model="lines" type="checkbox" :value="key" /><span>{{ label }}</span><svg width="26" height="4" aria-hidden="true"><line x2="26" y1="2" y2="2" stroke="#566174" stroke-width="2" :stroke-dasharray="dash" /></svg><b>{{ shown(cutoffAt(last,key)) }}</b></label></div>
         </aside>
@@ -249,7 +297,7 @@ onUnmounted(()=>{clearTimeout(timer);runRequest++})
         </table></div>
         <p v-else-if="tableOpen">Choose a fund to see its values.</p>
       </details>
-      <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Each day uses the latest NAV published in the seven days up to it, so weekends and holidays repeat the last value. Open the daily table and click any number to see its NAV dates and working.</p><p><b>Rolling</b> moves the start date with each day. <b>Since a date</b> keeps one start date. <b>Daily change</b> compares each fund’s last two published NAVs.</p><p>Rolling 1Y shows the actual return over the year, not annualised, and ranks funds on it. Every other view ranks funds on the simple annualised return: period return × 365 ÷ actual NAV days. Estimated gross return adds the calendar-weighted average TER.</p><p>Ranks and the Q1, Q2 and Q3 lines use every fund in the peer set, including those not on the chart. Funds are listed by their value on the last date. Missing data is shown as —.</p></details>
+      <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Each day uses the latest NAV published in the seven days up to it, so weekends and holidays repeat the last value. Open the daily table and click any number to see its NAV dates and working.</p><p>Drag either end of the strip under the chart to change the dates, or its middle to move them. Your fund’s average rank and days at or above Q1 follow the dates shown. The grey area runs from the lowest to the highest fund each day.</p><p><b>Rolling</b> moves the start date with each day. <b>Since a date</b> keeps one start date. <b>Daily change</b> compares each fund’s last two published NAVs.</p><p>Rolling 1Y shows the actual return over the year, not annualised, and ranks funds on it. Every other view ranks funds on the simple annualised return: period return × 365 ÷ actual NAV days. Estimated gross return adds the calendar-weighted average TER.</p><p>Ranks and the Q1, Q2 and Q3 lines use every fund in the peer set, including those not on the chart. Funds are listed by their value on the last date. Missing data is shown as —.</p></details>
     </div>
     <Modal v-if="inspect" :title="inspect.fund.name" :subtitle="`${viewName} · ${formatDate(inspect.day.date)}`" @close="inspection=null"><div class="comparison-detail">
       <p><b>{{ measureName }}:</b> {{ shown(inspect.record?.[field]) }}{{ kind==='gap'?' pp':'' }}</p>
@@ -281,6 +329,10 @@ onUnmounted(()=>{clearTimeout(timer);runRequest++})
 .top-layout .returns .measure { field-sizing:content; width:auto; border:0; background-color:transparent; padding-left:4px; font-size:17px; font-weight:600; color:var(--ink); cursor:pointer }
 .top-layout .returns .measure:hover { color:var(--wine) }
 .measure option { font-size:15px; font-weight:400 }
+.spans { display:flex; gap:2px; margin-left:auto; margin-right:30px } .spans button { border:0; background:none; border-radius:6px; padding:5px 11px; font-size:14px; color:var(--subtle) } .spans button:hover { background:#f5f6f8 } .spans button[aria-pressed=true] { background:var(--ivory); color:var(--wine); font-weight:600 }
+.spans .older { color:var(--wine) }
+.dates { display:flex; align-items:center; gap:6px } .top-layout .returns .dates input { width:auto; min-height:32px; border-color:transparent; padding:4px 6px; font-size:14px } .top-layout .returns .dates input:is(:hover,:focus) { border-color:var(--field-border) }
+.key { display:flex; align-items:center; gap:6px; font-size:13px } .key i { width:18px; height:10px; background:#e9ebf0; border-radius:2px }
 .graph-body { flex:1; min-height:clamp(330px,46vh,560px) }
 aside { border-left:1px solid var(--line); padding:12px 8px 10px; font-size:14px }
 aside label { display:flex; align-items:center; gap:10px; min-height:30px; padding:0 10px; border-radius:6px; cursor:pointer }

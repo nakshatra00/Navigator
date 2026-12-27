@@ -4,7 +4,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 from navdb.api import create_app
-from navdb.returns import VERSION, average_ter, calculate, compare, period_anchors, peer_timeseries, ranked_cutoffs, rolling_anchor, save_snapshot
+from navdb.returns import VERSION, RunningTer, average_ter, calculate, compare, period_anchors, peer_timeseries, ranked_cutoffs, rolling_anchor, save_snapshot, ter_history
 from datetime import date
 import test_web
 
@@ -49,6 +49,21 @@ class ReturnsTests(unittest.TestCase):
             self.assertEqual(len(response.json()['days'][1]['funds']),2)
             response=client.get(f'/api/peers/{self.peer}/returns-history',params={'anchor_date':'2026-10-17','start_date':'2026-10-15','end_date':'2026-10-17'})
             self.assertEqual(response.status_code,400)
+
+    def test_nav_downloads_give_codes_dates_and_blanks(self):
+        self.conn.commit()
+        with TestClient(create_app(self.fixture.root,8001),base_url='http://127.0.0.1:8001') as client:
+            point=client.get('/api/nav/point-to-point',params={'fund_ids':'2,1','start':'2026-04-02','end':'2026-11-15'}).json()
+            self.assertEqual([f['fund_id'] for f in point['funds']],[2,1])
+            first=point['funds'][1];expected=calculate(self.conn,[1],'2026-11-15',[{'key':'X','anchor_date':'2026-04-02'}])['funds'][0]
+            self.assertEqual((first['start_nav_date'],first['start_nav'],first['amfi_code']),('2026-03-31','8',expected['amfi_code']))
+            self.assertEqual(first['period_return_pct'],expected['periods'][0]['period_return_pct'])
+            early=client.get('/api/nav/point-to-point',params={'fund_ids':'1','start':'2020-01-01','end':'2026-11-15'}).json()['funds'][0]
+            self.assertIsNone(early['start_nav']);self.assertIsNone(early['period_return_pct']);self.assertTrue(early['unavailable_reason'])
+            history=client.get('/api/nav/history',params={'fund_ids':'1,2','start':'2026-03-31','end':'2026-03-31'}).json()
+            self.assertEqual(history['days'],[['2026-03-31','8','9']])
+            for bad in ({'fund_ids':'1,1'},{'fund_ids':'x'},{'fund_ids':'999'},{'fund_ids':'1','start':'2026-12-01'}):
+                for path in ('point-to-point','history'): self.assertEqual(client.get('/api/nav/'+path,params={'start':'2026-10-16','end':'2026-11-15'}|bad).status_code,400,bad)
 
     def test_history_can_apply_later_members_retroactively(self):
         self.add_ter(1,'2026-03-31',100000000)
@@ -215,6 +230,17 @@ class ReturnsTests(unittest.TestCase):
         self.assertEqual(average_ter(self.conn,2,'2026-09-30','2026-10-05')[0],0)
         self.add_ter(1,'2026-10-03',300000000,'conflict')
         self.assertIn('Conflicting',average_ter(self.conn,1,'2026-09-30','2026-10-05')[2])
+
+    def test_running_ter_matches_adding_up_every_disclosure(self):
+        for day,rate in [('2026-08-01',50000000),('2026-08-10',70000000),('2026-08-11',0),('2026-09-20',90000000),('2026-09-21',30000000)]: self.add_ter(1,day,rate)
+        running=RunningTer(ter_history(self.conn,1,'2026-12-31'))
+        days=[date(2026,7,28).fromordinal(date(2026,7,28).toordinal()+n).isoformat() for n in range(0,75,2)]
+        for i,start in enumerate(days):
+            for end in days[i:]:
+                (a,cover,why),(b,quick,reason)=average_ter(self.conn,1,start,end),running.average(start,end)
+                self.assertEqual((why,a is None),(reason,b is None),(start,end))
+                if a is not None: self.assertAlmostEqual(a,b,places=12);self.assertEqual(cover['warnings'],quick['warnings'],(start,end))
+        self.assertEqual(RunningTer([]).average('2026-08-01','2026-08-05'),average_ter(self.conn,2,'2026-08-01','2026-08-05'))
 
     def test_ter_weights_leap_day_and_missing_gross_does_not_hide_net(self):
         self.add_ter(1,'2024-02-28',100000000)

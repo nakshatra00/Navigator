@@ -54,6 +54,10 @@ CALLS = {
         q('peer_id', 'Only funds in this peer set.', type='integer'), AS_OF, q('page', 'Page number, from 1.', type='integer', default=1), q('limit', 'Funds a page, up to 100.', type='integer', default=30)], None),
     ('get', '/api/funds/{fund_id}'): ('Funds and NAV', 'One fund', 'Its NAV series, expense ratios, categories and peer sets.', None, None),
     ('get', '/api/nav'): ('Funds and NAV', 'NAV history', 'Every NAV of one series. Take `series_id` from **One fund**.', None, None),
+    ('get', '/api/nav/point-to-point'): ('Funds and NAV', 'NAV from point to point', 'The NAV on two dates and the return between them, with AMFI codes and ISINs. Each NAV is the latest in the seven days up to its date.', [
+        q('fund_ids', 'Up to 200 fund ids, separated by commas.', 'FUNDS', True), q('start', 'The first date.', START, True), q('end', 'The last date.', DAY, True)], None),
+    ('get', '/api/nav/history'): ('Funds and NAV', 'NAV history of several funds', 'Every published NAV in the dates, one row a day. The values are in the order of `funds`, and blank ones are null.', [
+        q('fund_ids', 'Up to 200 fund ids, separated by commas.', 'FUNDS', True), q('start', 'First day.', START, True), q('end', 'Last day.', DAY, True)], None),
     ('get', '/api/freshness'): ('Funds and NAV', 'How current funds are', 'The last NAV and TER on or before a day.', [
         q('fund_ids', 'Up to 200 fund ids, separated by commas.', 'FUNDS', True), q('as_of', 'The day to look back from.', DAY, True)], None),
     ('get', '/api/issues'): ('Funds and NAV', 'Data quality issues', 'Thirty a page, newest first. `kind` limits them to one type.', None, None),

@@ -13,10 +13,11 @@ import Quality from './pages/Quality.vue'
 import Returns from './pages/Returns.vue'
 import AnchorDates from './pages/AnchorDates.vue'
 import Updates from './pages/Updates.vue'
-const nav=[{id:'updates',label:'Data Update',icon:'refresh'},{id:'overview',label:'Overview',icon:'grid'},{id:'funds',label:'Fund library',icon:'funds'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'anchors',label:'Anchor dates',icon:'calendar'},{id:'taxonomy',label:'Classifications',icon:'layers'},{id:'quality',label:'Data quality',icon:'shield'}]
-const primaryNav=['returns','history','peers','funds'].map(id=>nav.find(item=>item.id===id))
+import Downloads from './pages/Downloads.vue'
+const nav=[{id:'downloads',label:'Download NAV',icon:'download'},{id:'updates',label:'Data Update',icon:'refresh'},{id:'overview',label:'Overview',icon:'grid'},{id:'funds',label:'Fund library',icon:'funds'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'anchors',label:'Anchor dates',icon:'calendar'},{id:'taxonomy',label:'Classifications',icon:'layers'},{id:'quality',label:'Data quality',icon:'shield'}]
+const primaryNav=['returns','history','downloads','peers','funds'].map(id=>nav.find(item=>item.id===id))
 const navigationGroups=[
-  {label:'Research',ids:['returns','history','peers','funds','overview']},
+  {label:'Research',ids:['returns','history','downloads','peers','funds','overview']},
   {label:'Data & settings',ids:['updates','quality','anchors','taxonomy']}
 ].map(group=>({label:group.label,items:group.ids.map(id=>nav.find(item=>item.id===id))}))
 const page=ref(location.hash?'returns':'home'),bootstrap=ref(null),error=ref(''),refreshing=ref(false),fundId=ref(null),toast=ref(''),mobileNav=ref(false),returnsPeer=ref(null)
@@ -138,6 +139,7 @@ onUnmounted(()=>{
         <Taxonomy v-else-if="page==='taxonomy'" :bootstrap="bootstrap" @changed="refresh" @notify="notify" />
         <Updates v-else-if="page==='updates'" :bootstrap="bootstrap" @changed="refresh" />
         <Quality v-else-if="page==='quality'" :bootstrap="bootstrap" />
+        <Downloads v-else-if="page==='downloads'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @choose="returnsPeer=$event" />
       </template>
     </main></div>
     <footer class="mast-footer">

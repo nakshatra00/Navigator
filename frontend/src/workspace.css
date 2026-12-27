@@ -22,7 +22,7 @@
 }
 body { background: var(--wine-dark); }
 .top-layout { color: var(--ink); }
-.top-layout main { max-width: 1780px; margin: auto; padding: var(--title-inset) var(--gutter) 32px; }
+.top-layout main { max-width: none; margin: 0; padding: var(--title-inset) var(--gutter) 32px; }
 main:focus { outline: none; }
 .skip-link:focus { z-index: 200; }
 .masthead {
@@ -332,7 +332,7 @@ dialog::backdrop { background: rgb(18 24 39 / 42%); }
 .top-layout .collection-item.active :is(.collection-icon,strong) { color: var(--wine-dark); }
 .top-layout .collection-item:hover:not(.active) { background: var(--surface); }
 .top-layout .archived-toggle { margin: 10px 0; }
-.top-layout .anchor-page { padding: var(--inset); }
+.top-layout .anchor-page { max-width: none; padding: var(--inset); }
 .top-layout .anchor-card-grid { gap: 8px; }
 .top-layout .anchor-card { padding: 12px; border-radius: 6px; }
 .top-layout .anchor-card strong,.fixed-row strong { font-size: 14px; font-weight: 600; }

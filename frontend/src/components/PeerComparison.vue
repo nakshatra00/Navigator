@@ -1,8 +1,10 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, formatDate, queryString } from '../api.js'
 import { PRESETS, loadSelection, saveSelection, savedKey, anchorLabel } from '../anchorSelection.js'
 import TableExport from './TableExport.vue'
+import Icon from './Icon.vue'
+import { code as amfi, day, fileName, nav, percent, points, saveExcel } from '../xlsx.js'
 import Modal from './Modal.vue'
 import { freshness, ownFundGaps } from '../insights.js'
 import { sortFunds } from '../sorting.js'
@@ -143,6 +145,44 @@ function csvLabel(col){
   const {key,label}=col.group,basisName=isGap(key)?` ${basis.value.toUpperCase()} (pp)`:key.startsWith('other')?'':` ${basis.value.toUpperCase()}`
   return `${label}${basisName} · ${anchorLabel(col.anchor.key)} ${col.anchor.anchor_date}${cutoff(col)!=null?` Cutoff ${cutoff(col).toFixed(2)}%`:''}`
 }
+// The table as shown, with codes, NAV dates and unrounded values, and a second sheet with the dates and cutoffs.
+const exporting=ref(false)
+async function exportExcel(){
+  const r=result.value,single=viewMode.value==='single',i=viewIndex.value,gross=basis.value==='gross'
+  const cell=(fund,col)=>{const v=cellValue(fund,col),key=col.group.key;return isGap(key)?points(v):key.toLowerCase().endsWith('rank')?v:percent(v)}
+  const name=a=>a.key==='CUSTOM'?`Since ${formatDate(a.anchor_date)}`:anchorLabel(a.key),shownCols=[...(single?[rankCol.value]:[]),...columns.value]
+  const heading=col=>`${single?'':`${name(col.anchor)} · `}${col.group.label}${isGap(col.group.key)?' (pp)':''}${col.group.key.startsWith('other')?'':gross?' · gross':' · net'}`
+  const rows=[['Fund','AMFI code',...shownCols.map(heading),...(single?['Start NAV date','Start NAV','End NAV date','End NAV','Average TER']:[])],
+    ...funds.value.map(f=>{const p=f.periods[i];return [f.fund_name,amfi(f.amfi_code),...shownCols.map(col=>cell(f,col)),...(single?[day(p?.start_nav?.valuation_date),nav(p?.start_nav?.raw_value),day(p?.end_nav?.valuation_date),nav(p?.end_nav?.raw_value),percent(p?.average_ter_pct)]:[])]})]
+  const cuts=(gross?r.gross_thresholds:r.thresholds)||[],peer=r.peer_set?.name
+  const about=[['Period','From','To','Funds ranked','Q1 cutoff','Q2 cutoff','Q3 cutoff'],...visibleAnchors.value.map(({anchor:a,index})=>{const t=cuts[index]||{};return [name(a),day(a.anchor_date),day(r.end_date),t.eligible_funds,percent(t.q1),percent(t.median),percent(t.q3)]}),[],
+    ['Peer set',peer],...(selectedSnapshot.value?[['Snapshot',`#${selectedSnapshot.value}`]]:[]),['Basis',gross?'Estimated gross: net return plus the average TER over the period':'Net'],
+    ...(r.calculation_version?.startsWith('simple')?[['Annualised','Period return × 365 ÷ days between the two NAVs']]:[]),['Gaps','In percentage points of annualised return']]
+  exporting.value=true;error.value=''
+  try{await saveExcel([{name:'Returns',rows,left:2,filter:true},{name:'Details',rows:about}],fileName(peer,'returns',single?name(anchor.value):'all periods',r.end_date))}
+  catch(e){error.value=e.message}finally{exporting.value=false}
+}
+// Left and right change the period, up and down move through the funds. Enter then opens the fund.
+let cursor=null
+function focusFund(id){cursor=id;nextTick(()=>root.value?.querySelector(`tr[data-fund="${id}"] .fund .cell`)?.focus({preventScroll:false}))}
+function keys(event){
+  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[event.key]
+  if(!step||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||!result.value)return
+  if(event.target.closest?.('input,select,textarea,details.menu,[role=slider],[role=dialog],dialog,.masthead')||document.querySelector('[role=dialog],dialog[open]'))return
+  const row=event.target.closest?.('tr[data-fund]'),id=row?Number(row.dataset.fund):null
+  if(event.key==='ArrowUp'||event.key==='ArrowDown'){
+    const list=funds.value.map(f=>f.fund_id),at=id!=null?list.indexOf(id):cursor!=null&&list.includes(cursor)?list.indexOf(cursor)-step:step>0?-1:list.length
+    event.preventDefault();focusFund(list[Math.max(0,Math.min(list.length-1,at+step))]);return
+  }
+  // The wide table of all periods scrolls sideways with the same keys.
+  if(viewMode.value==='all'&&event.target.closest?.('.sheet'))return
+  const count=result.value.anchors.length,now=viewMode.value==='all'?count:viewIndex.value,next=Math.max(0,Math.min(count,now+step))
+  event.preventDefault();if(next===count)viewMode.value='all';else pick(next)
+  nextTick(()=>root.value?.querySelector('.periods .tabs [aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'}))
+  if(id!=null)focusFund(id)
+}
+onMounted(()=>document.addEventListener('keydown',keys))
+onUnmounted(()=>document.removeEventListener('keydown',keys))
 function pick(index){viewMode.value='single';viewIndex.value=index}
 function toggleSaved(id){
   const list=selection.value.saved,i=list.indexOf(id)
@@ -207,6 +247,7 @@ onUnmounted(()=>clearTimeout(timer))
       <span v-if="result" class="quiet">{{ result.funds.length }} funds</span>
       <span v-if="memberNote" class="note-pill">{{ memberNote }}</span>
       <div class="tools">
+        <button type="button" class="excel" title="The funds, period and columns shown" :disabled="!result||busy||exporting" @click="exportExcel"><Icon name="download" :size="15" />Export to Excel</button>
         <div class="switch" role="group" aria-label="Net or gross returns"><button type="button" :aria-pressed="basis==='net'" @click="basis='net'">Net</button><button type="button" :aria-pressed="basis==='gross'" :disabled="Boolean(result)&&!result.gross_thresholds" @click="basis='gross'">Gross</button></div>
         <label v-if="!selectedSnapshot" class="as-of">As of<input v-model="endDate" type="date" required @change="changed()" /></label>
         <details class="menu"><summary>More</summary><div>
@@ -248,13 +289,14 @@ onUnmounted(()=>clearTimeout(timer))
           </tr></thead>
           <thead v-else><tr><th rowspan="2" class="fund" :aria-sort="ariaSort('fund')" data-csv-label="Fund"><button type="button" class="sort" @click="sortBy('fund')">Fund</button></th><th v-for="group in visibleGroups" :key="group.key" :colspan="visibleAnchors.length" class="measure" data-csv-label="">{{ group.label }}</th></tr>
             <tr><th v-for="col in columns" :key="col.key" :class="{first:col.position===0}" :aria-sort="ariaSort(col.group.key,col.index)" :data-csv-label="csvLabel(col)" :title="`From ${formatDate(col.anchor.anchor_date)}${cutoff(col)!=null?` · cutoff ${cutoff(col).toFixed(2)}%`:''}`"><button type="button" class="sort" @click="sortBy(col.group.key,col.index)">{{ col.anchor.key==='CUSTOM'?formatDate(col.anchor.anchor_date,true):anchorLabel(col.anchor.key) }}</button></th></tr></thead>
-          <tbody><tr v-for="fund in funds" :key="fund.fund_id" :class="{mine:isOwn(fund)}">
+          <tbody><tr v-for="fund in funds" :key="fund.fund_id" :data-fund="fund.fund_id" :class="{mine:isOwn(fund)}">
             <td v-if="viewMode==='single'" class="rank"><button type="button" class="cell" @click="inspection={fundId:fund.fund_id,colKey:rankCol.key}">{{ value(cellValue(fund,rankCol),'rank') }}</button></td>
             <th scope="row" class="fund" :data-csv-value="`${fund.fund_name}${fund.amfi_code?` (${fund.amfi_code})`:''}`"><button type="button" class="cell" :title="fundTitle(fund)" @click="emit('openFund',fund.fund_id)">{{ fund.fund_name }}</button><small v-for="problem in dataProblems(fund)" :key="problem">{{ problem }}</small></th>
             <td v-for="col in columns" :key="col.key" :class="[isGap(col.group.key)&&tone(cellValue(fund,col)),{main:col.group.key==='annual'&&viewMode==='single',first:col.position===0}]" :title="cellTitle(fund,col)"><button type="button" class="cell" :data-days="navGap(fund,col)?`${navGap(fund,col)}d`:null" :aria-label="`${fund.fund_name}, ${col.group.label}, ${anchorLabel(col.anchor.key)}: ${value(cellValue(fund,col),col.group.key)}`" @click="inspection={fundId:fund.fund_id,colKey:col.key}">{{ value(cellValue(fund,col),col.group.key) }}</button></td>
           </tr></tbody>
         </table>
       </div>
+      <p class="keys"><kbd>←</kbd><kbd>→</kbd> period <kbd>↑</kbd><kbd>↓</kbd> fund <kbd>Enter</kbd> open fund</p>
       <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Click any number to see its NAV dates and working, or a fund to see its profile. Ranks use annualised returns.</p><p v-if="visibleAnchors.some(a=>a.anchor.key==='1D')">1D compares each fund’s last two published NAVs. A small day count marks NAVs that are more than one day apart.</p><p>NAV and TER dates are the latest saved on or before the chosen date. A fund is marked when they are more than 7 days old.</p><p>Net period return is NAV change. Annualised return uses simple annualisation: period return × 365 ÷ actual NAV days. Estimated gross annualised return adds the calendar-weighted average TER; gross period return adds TER × days ÷ 365. Missing TER stays unavailable. Hover over a cell for the actual NAV dates and data warnings.</p><p>Q1–Q3 use ranked cutoff positions rounded to the nearest rank, with halves rounded up. Q4 is the lowest eligible return. Gaps are fund return minus cutoff in percentage points. Ties share a rank. At least two funds are required for cutoff values.</p><p v-if="historical">Earlier snapshots preserve their original annualisation and quartile methods. Q4 and other values not stored in those snapshots remain unavailable; period returns may be derived from their stored NAVs and TER.</p></details>
       <Modal v-if="inspect" :title="inspect.fund.fund_name" :subtitle="`${inspect.col.group.label} · ${anchorLabel(inspect.col.anchor.key)}`" @close="inspection=null"><div class="comparison-detail"><p><b>Displayed:</b> {{ value(cellValue(inspect.fund,inspect.col),inspect.col.group.key) }}{{ isGap(inspect.col.group.key)?' pp':'' }}</p><p><b>Requested period:</b> {{ formatDate(inspect.col.anchor.anchor_date) }} → {{ formatDate(result.end_date) }}</p><p><b>Actual NAVs:</b> {{ formatDate(inspect.period?.start_nav?.valuation_date) }} ({{ inspect.period?.start_nav?.raw_value??'—' }}) → {{ formatDate(inspect.period?.end_nav?.valuation_date) }} ({{ inspect.period?.end_nav?.raw_value??'—' }}) · {{ elapsed(inspect.period)??'—' }} days</p><template v-if="inspect.period?.period_return_pct!=null"><p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ fmtPct(inspect.period.period_return_pct) }}</p><p v-if="!historical"><b>Net annualised:</b> {{ fmtPct(inspect.period.period_return_pct) }} × 365 ÷ {{ elapsed(inspect.period) }} days = {{ fmtPct(inspect.period.annualised_return_pct) }}</p></template><p v-if="inspect.period?.average_ter_pct!=null"><b>Calendar-weighted TER:</b> {{ fmtPct(inspect.period.average_ter_pct) }} · last used disclosure {{ formatDate(inspect.period.ter_coverage?.last_disclosure_date) }}</p><p v-if="!historical&&inspect.period?.estimated_gross_return_pct!=null"><b>Estimated gross annualised:</b> {{ fmtPct(inspect.period.annualised_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} = {{ fmtPct(inspect.period.estimated_gross_return_pct) }}</p><p v-if="!historical&&inspect.period?.estimated_gross_period_return_pct!=null"><b>Estimated gross period:</b> {{ fmtPct(inspect.period.period_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} × {{ elapsed(inspect.period) }} ÷ 365 = {{ fmtPct(inspect.period.estimated_gross_period_return_pct) }}</p><p v-if="gapExplanation(inspect.period,inspect.col)"><b>Quartile gap:</b> {{ gapExplanation(inspect.period,inspect.col) }}</p><p v-for="warning in [inspect.period?.unavailable_reason,inspect.period?.ter_unavailable_reason,...(inspect.period?.ter_coverage?.warnings||[])].filter(Boolean)" :key="warning" class="detail-warning">{{ warning }}</p><p v-if="historical" class="detail-warning">This snapshot uses an earlier calculation method; displayed values are the stored results.</p><p class="detail-note">Values are rounded for display. Select a different cell to inspect another fund or period.</p></div></Modal>
     </template>
@@ -289,6 +331,9 @@ td:not(.rank) .cell { padding-right:14px }
 .cell[data-days]::before { content:attr(data-days); font-size:11px; color:var(--bronze); margin-right:6px }
 .fund small { color:#994109; background:var(--ivory); border-radius:4px; padding:2px 7px; margin-left:6px; font-size:12px }
 .main { font-weight:600 }
+tr:has(.fund .cell:focus-visible) > * { background:#f3e9eb }
+.keys { float:right; margin:12px 0 0; font-size:13px; color:#ffe1df } .keys kbd { display:inline-block; min-width:20px; margin:0 2px 0 0; padding:1px 5px; border:1px solid #ffffff52; border-radius:4px; text-align:center; font:inherit; font-size:12px } .keys kbd:nth-of-type(odd):not(:first-child) { margin-left:12px }
+@media(hover:none) { .keys { display:none } }
 
 .mine > * { background:#fff7e6; font-weight:600 }
 .all .mine .fund { background:#fff7e6 }
