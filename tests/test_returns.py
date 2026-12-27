@@ -4,7 +4,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 from navdb.api import create_app
-from navdb.returns import VERSION, RunningTer, average_ter, calculate, compare, period_anchors, peer_timeseries, ranked_cutoffs, rolling_anchor, save_snapshot, ter_history
+from navdb.returns import VERSION, RunningTer, average_ter, calculate, compare, over_one_year, period_anchors, peer_timeseries, ranked_cutoffs, rolling_anchor, save_snapshot, ter_history
 from datetime import date
 import test_web
 
@@ -203,14 +203,24 @@ class ReturnsTests(unittest.TestCase):
         short=calculate(self.conn,[1],'2026-10-17',[{'key':'custom','anchor_date':'2026-03-31'}])
         self.assertEqual(short['funds'][0]['periods'][0]['end_nav']['valuation_date'],'2026-10-16')
 
-    def test_simple_annualisation_for_short_and_long_periods(self):
+    def test_annualised_returns_compound_only_over_one_year(self):
         self.conn.execute("INSERT INTO nav_observations VALUES(1,'2020-11-13',500000000,'5',1,1)")
         self.conn.commit()
         data=calculate(self.conn,[1],'2026-11-15',[{'key':'3Y','anchor_date':'2020-11-13'},{'key':'short','anchor_date':'2026-10-16'}])
         long,short=data['funds'][0]['periods']
-        self.assertAlmostEqual(long['annualised_return_pct'],(11/5-1)*365/2191*100,places=9)
+        self.assertAlmostEqual(long['annualised_return_pct'],((11/5)**(365/2191)-1)*100,places=9)
         self.assertAlmostEqual(short['annualised_return_pct'],(11/10-1)*365/28*100,places=9)
         self.assertEqual(data['calculation_version'],VERSION)
+
+    def test_one_year_stays_simple_even_when_a_nav_is_carried_forward(self):
+        self.conn.execute("INSERT INTO nav_observations VALUES(1,'2025-11-12',1000000000,'10',1,1)");self.conn.execute("INSERT INTO nav_observations VALUES(2,'2025-11-14',1000000000,'10',1,1)");self.conn.commit()
+        year,longer=(calculate(self.conn,[1],'2026-11-15',[{'key':'X','anchor_date':day}])['funds'][0]['periods'][0] for day in ('2025-11-15','2025-11-14'))
+        self.assertAlmostEqual(year['annualised_return_pct'],year['period_return_pct']*365/366,places=9)
+        self.assertAlmostEqual(longer['annualised_return_pct'],((1+longer['period_return_pct']/100)**(365/366)-1)*100,places=9)
+        self.assertFalse(over_one_year('2024-02-29','2025-02-28'));self.assertTrue(over_one_year('2024-02-27','2025-02-28'))
+        self.assertFalse(over_one_year('2023-03-01','2024-02-29'));self.assertTrue(over_one_year('2023-02-27','2024-02-29'))
+        rolling=peer_timeseries(self.conn,self.peer,None,'2026-11-13','2026-11-15','2026-11-15','CUSTOM',400)
+        self.assertEqual(rolling['calculation_version'],VERSION)
 
     def add_ter(self, fund, day, rate, suffix=''):
         self.conn.execute('''INSERT INTO expense_disclosures(plan_id,scope,observation_date,reference_basis,frequency,

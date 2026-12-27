@@ -54,7 +54,7 @@ CALLS = {
         q('peer_id', 'Only funds in this peer set.', type='integer'), AS_OF, q('page', 'Page number, from 1.', type='integer', default=1), q('limit', 'Funds a page, up to 100.', type='integer', default=30)], None),
     ('get', '/api/funds/{fund_id}'): ('Funds and NAV', 'One fund', 'Its NAV series, expense ratios, categories and peer sets.', None, None),
     ('get', '/api/nav'): ('Funds and NAV', 'NAV history', 'Every NAV of one series. Take `series_id` from **One fund**.', None, None),
-    ('get', '/api/nav/point-to-point'): ('Funds and NAV', 'NAV from point to point', 'The NAV on two dates and the return between them, with AMFI codes and ISINs. Each NAV is the latest in the seven days up to its date.', [
+    ('get', '/api/nav/point-to-point'): ('Funds and NAV', 'NAV from point to point', 'The NAV on two dates and the return between them, with AMFI codes and ISINs. Each NAV is the latest in the seven days up to its date. The annualised return is compounded over more than one year, otherwise simple.', [
         q('fund_ids', 'Up to 200 fund ids, separated by commas.', 'FUNDS', True), q('start', 'The first date.', START, True), q('end', 'The last date.', DAY, True)], None),
     ('get', '/api/nav/history'): ('Funds and NAV', 'NAV history of several funds', 'Every published NAV in the dates, one row a day. The values are in the order of `funds`, and blank ones are null.', [
         q('fund_ids', 'Up to 200 fund ids, separated by commas.', 'FUNDS', True), q('start', 'First day.', START, True), q('end', 'Last day.', DAY, True)], None),
@@ -63,7 +63,7 @@ CALLS = {
     ('get', '/api/issues'): ('Funds and NAV', 'Data quality issues', 'Thirty a page, newest first. `kind` limits them to one type.', None, None),
     ('get', '/api/returns/anchors'): ('Returns', 'Start dates for periods', 'Turns periods such as 1M or 1Y into start dates.', [
         q('end_date', 'Last day of the returns.', DAY, True), q('periods', 'Separated by commas: FYTD, QTD, 1D, 1W, 2W, 1M, 2M, 3M, 6M, 1Y, 3Y, 5Y or CUSTOM.', '1M,3M,1Y', True), q('custom', 'The start date for CUSTOM.')], None),
-    ('post', '/api/returns/calculate'): ('Returns', 'Returns of chosen funds', 'Net return, average TER and estimated gross return from each start date.', None, {'fund_ids': 'FUNDS', 'end_date': DAY, 'anchors': ANCHORS}),
+    ('post', '/api/returns/calculate'): ('Returns', 'Returns of chosen funds', 'Net return, average TER and estimated gross return from each start date. Annualised returns are compounded over more than one year, otherwise simple.', None, {'fund_ids': 'FUNDS', 'end_date': DAY, 'anchors': ANCHORS}),
     ('post', '/api/peers/{peer_id}/comparisons/calculate'): ('Returns', 'Compare a peer set', "Returns, ranks and quartile gaps. The `signature` in the answer is needed to save it.", None, COMPARE),
     ('get', '/api/peers/{peer_id}/returns-history'): ('Returns', 'Returns history from a fixed start', 'Returns and ranks for each day, always from the same start date.', [
         q('anchor_date', 'The fixed start date.', OLD, True), q('start_date', 'First day to show.', START, True), q('end_date', 'Last day to show.', DAY, True), q('membership_as_of', 'Use the members on this day.')], None),

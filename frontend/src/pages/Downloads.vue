@@ -2,7 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, formatDate, queryString } from '../api.js'
 import { historyRows, pointRows } from '../navDownload.js'
-import { fileName, saveCsv, saveExcel } from '../xlsx.js'
+import { ANNUALISED, overOneYear } from '../returnAudit.js'
+import { day as dateCell, fileName, saveCsv, saveExcel } from '../xlsx.js'
 
 const props=defineProps({bootstrap:Object,initialPeerId:Number})
 const emit=defineEmits(['choose'])
@@ -62,7 +63,7 @@ async function save(kind){
   saving.value=true
   try{
     if(kind==='csv')saveCsv(rows,name)
-    else await saveExcel([{name:point?'Point to point':'Daily history',rows,heads:point?1:3,left:1,filter:point}],name)
+    else await saveExcel([{name:point?'Point to point':'Daily history',rows,heads:point?1:3,left:1,filter:point},...(point?[{name:'Details',rows:[['NAV point to point',null],['Start date',dateCell(d.start)],['End date',dateCell(d.end)],['NAVs used','Latest published in the seven days up to each date'],['Annualised return',ANNUALISED]]}]:[])],name)
   }catch(e){fail(e)}finally{saving.value=false}
 }
 onMounted(async()=>{
@@ -99,7 +100,7 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(searchTimer);request++;searchR
           <tbody><tr v-for="[date,...values] in shownDays" :key="date"><td>{{ formatDate(date) }}</td><td v-for="(v,i) in values" :key="i" class="n" :class="{mine:isOwn(data.funds[i].fund_name)}">{{ v??'—' }}</td></tr></tbody></table>
       </div>
       <p v-else class="none">{{ busy?'Loading NAVs…':chosen.length?'Choose both dates.':'Tick at least one fund.' }}</p>
-      <p v-if="data" class="note">{{ data.kind==='point'?'Each NAV is the latest published in the seven days up to the date you pick. Annualised return is return × 365 ÷ days between the two NAVs.':`${data.days.length>PREVIEW?`Showing the latest ${PREVIEW} of ${data.days.length.toLocaleString('en-IN')} days. The file has every day, oldest first.`:`${data.days.length} days. The file starts with the oldest.`} Only published NAVs are listed.` }}</p></section>
+      <p v-if="data" class="note">{{ data.kind==='point'?'Each NAV is the latest published in the seven days up to the date you pick. '+(overOneYear(data.start,data.end)?'Annualised return is compounded, because the period is longer than one year.':'Annualised return is simple: return × 365 ÷ days between the two NAVs.'):`${data.days.length>PREVIEW?`Showing the latest ${PREVIEW} of ${data.days.length.toLocaleString('en-IN')} days. The file has every day, oldest first.`:`${data.days.length} days. The file starts with the oldest.`} Only published NAVs are listed.` }}</p></section>
   </div>
 </template>
 <style scoped>

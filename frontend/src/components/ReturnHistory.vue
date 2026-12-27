@@ -4,7 +4,7 @@ import { api, formatDate, queryString } from '../api.js'
 import { PRESETS } from '../anchorSelection.js'
 import { downloadRows } from '../csv.js'
 import { code as amfi, day as dateCell, fileName, percent, points, saveExcel } from '../xlsx.js'
-import { auditReturn } from '../returnAudit.js'
+import { ANNUALISED, auditReturn, overOneYear } from '../returnAudit.js'
 import { ownFundGaps, shortNames, thresholdBasis, thresholdValues } from '../insights.js'
 import { sortFunds } from '../sorting.js'
 import { useMenus } from '../menus.js'
@@ -141,7 +141,8 @@ const inspect=computed(()=>{
   const day=records.value.find(d=>d.date===inspection.value.date),fund=result.value.funds.find(f=>f.id===inspection.value.fundId)
   if(!day||!fund)return null
   const record=day.byId[fund.id]
-  return {day,fund,record,check:auditReturn(record,{periodOnly:oneYear.value}),gap:gapWorking(day,record)}
+  const compound=overOneYear(day.requested_start_date,day.date)
+  return {day,fund,record,compound,check:auditReturn(record,{periodOnly:oneYear.value,compound}),gap:gapWorking(day,record)}
 })
 const precise=v=>v==null||!Number.isFinite(v)?'—':`${v.toFixed(4)}%`
 function gapWorking(day,record){
@@ -171,7 +172,7 @@ async function exportExcel(){
     ...records.value.map(d=>[dateCell(d.date),...(moving?[dateCell(d.requested_start_date)]:[]),...list.map(f=>cell(d.byId[f.id]?.[field.value])),...cuts.map(q=>percent(d[source]?.[q[0]]))])]
   const what=measure.value==='ter'?measureName.value:`${measureName.value}, ${basis.value==='gross'?'estimated gross':'net'}`
   const about=[['Returns history',null],['Peer set',r.peer_set.name],['View',viewName.value],['Shown',what],['From',dateCell(dates.value[0])],['To',dateCell(dates.value.at(-1))],
-    ['Funds compared',r.membership_as_of?dateCell(r.membership_as_of):'Peer set on each date'],['Annualised','Period return × 365 ÷ days between the two NAVs'],['Estimated gross','Net return plus the average TER over the period'],['Gaps','In percentage points'],['NAVs used','Latest published in the seven days up to each date']]
+    ['Funds compared',r.membership_as_of?dateCell(r.membership_as_of):'Peer set on each date'],['Annualised',oneYear.value?'Not used: rolling 1Y is the actual return over the year':ANNUALISED],['Estimated gross','Net return plus the average TER over the period'],['Gaps','In percentage points'],['NAVs used','Latest published in the seven days up to each date']]
   exporting.value=true;error.value=''
   try{await saveExcel([{name:'Returns history',rows,heads:2,left:moving?2:1},{name:'Details',rows:about,heads:1}],fileName(r.peer_set.name,viewName.value,measureName.value,dates.value[0],'to',dates.value.at(-1)))}
   catch(e){error.value=e.message}finally{exporting.value=false}
@@ -297,7 +298,7 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
         </table></div>
         <p v-else-if="tableOpen">Choose a fund to see its values.</p>
       </details>
-      <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Each day uses the latest NAV published in the seven days up to it, so weekends and holidays repeat the last value. Open the daily table and click any number to see its NAV dates and working.</p><p>Drag either end of the strip under the chart to change the dates, or its middle to move them. Your fund’s average rank and days at or above Q1 follow the dates shown. The grey area runs from the lowest to the highest fund each day.</p><p><b>Rolling</b> moves the start date with each day. <b>Since a date</b> keeps one start date. <b>Daily change</b> compares each fund’s last two published NAVs.</p><p>Rolling 1Y shows the actual return over the year, not annualised, and ranks funds on it. Every other view ranks funds on the simple annualised return: period return × 365 ÷ actual NAV days. Estimated gross return adds the calendar-weighted average TER.</p><p>Ranks and the Q1, Q2 and Q3 lines use every fund in the peer set, including those not on the chart. Funds are listed by their value on the last date. Missing data is shown as —.</p></details>
+      <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Each day uses the latest NAV published in the seven days up to it, so weekends and holidays repeat the last value. Open the daily table and click any number to see its NAV dates and working.</p><p>Drag either end of the strip under the chart to change the dates, or its middle to move them. Your fund’s average rank and days at or above Q1 follow the dates shown. The grey area runs from the lowest to the highest fund each day.</p><p><b>Rolling</b> moves the start date with each day. <b>Since a date</b> keeps one start date. <b>Daily change</b> compares each fund’s last two published NAVs.</p><p>Rolling 1Y shows the actual return over the year, not annualised, and ranks funds on it. Every other view ranks funds on the annualised return.</p><p><b>Annualised return.</b> {{ ANNUALISED }}</p><p>Estimated gross return adds the calendar-weighted average TER.</p><p>Ranks and the Q1, Q2 and Q3 lines use every fund in the peer set, including those not on the chart. Funds are listed by their value on the last date. Missing data is shown as —.</p></details>
     </div>
     <Modal v-if="inspect" :title="inspect.fund.name" :subtitle="`${viewName} · ${formatDate(inspect.day.date)}`" @close="inspection=null"><div class="comparison-detail">
       <p><b>{{ measureName }}:</b> {{ shown(inspect.record?.[field]) }}{{ kind==='gap'?' pp':'' }}</p>
@@ -305,7 +306,7 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
       <template v-if="inspect.check.status!=='unavailable'">
         <p><b>Actual NAVs:</b> {{ formatDate(inspect.record.start_nav_date) }} ({{ inspect.record.start_nav_value }}) → {{ formatDate(inspect.record.end_nav_date) }} ({{ inspect.record.end_nav_value }}) · {{ inspect.check.elapsed }} days</p>
         <p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ precise(inspect.check.period) }}</p>
-        <p v-if="!oneYear"><b>Net annualised:</b> {{ precise(inspect.check.period) }} × 365 ÷ {{ inspect.check.elapsed }} days = {{ precise(inspect.check.annualised) }}</p>
+        <p v-if="!oneYear"><b>Net annualised:</b> <template v-if="inspect.compound">((end NAV ÷ start NAV) ^ (365 ÷ {{ inspect.check.elapsed }} days) − 1) × 100</template><template v-else>{{ precise(inspect.check.period) }} × 365 ÷ {{ inspect.check.elapsed }} days</template> = {{ precise(inspect.check.annualised) }}</p>
         <template v-if="inspect.check.grossStatus!=='unavailable'"><p><b>Calendar-weighted TER:</b> {{ precise(inspect.record.average_ter_pct) }}</p><p v-if="!oneYear"><b>Estimated gross annualised:</b> {{ precise(inspect.check.annualised) }} + {{ precise(inspect.record.average_ter_pct) }} = {{ precise(inspect.check.grossAnnual) }}</p><p><b>Estimated gross period:</b> {{ precise(inspect.check.period) }} + {{ precise(inspect.record.average_ter_pct) }} × {{ inspect.check.elapsed }} ÷ 365 = {{ precise(inspect.check.grossPeriod) }}</p></template>
         <p v-if="inspect.gap"><b>Quartile gap:</b> {{ inspect.gap }}</p>
         <p v-if="[inspect.check.status,inspect.check.grossStatus].includes('mismatch')" class="detail-warning">This working does not match the calculated result.</p>

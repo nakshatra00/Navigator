@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from .core import now
 
-VERSION = 'simple-annualised-ter-gross-ranked-quartiles-v5'
+VERSION = 'compounded-over-one-year-ter-gross-ranked-quartiles-v6'
 CARRIED = 'A disclosed rate was carried forward for more than seven days; check for missing source reports.'
 REDEFINED = 'The published TER definition changed during this period.'
 
@@ -135,6 +135,16 @@ def average_ter(conn, fund_id, start, end, preloaded=None):
     return weighted/days/100000000, coverage, None
 
 
+def over_one_year(anchor, end_date):
+    """Whether a requested period is longer than a year. All funds in it then compound, whatever their own NAV dates."""
+    return parse_day(anchor)<rolling_anchor(parse_day(end_date),'1Y')
+
+
+def annualise(ratio, elapsed, compound):
+    """Percent a year from end NAV / start NAV: compounded over a year, otherwise simple."""
+    return ((ratio**(365/elapsed) if compound else 1+(ratio-1)*365/elapsed)-1)*100
+
+
 def calculate(conn, fund_ids, end_date, anchors, lookup=None):
     parse_day(end_date)
     if not isinstance(fund_ids,list) or not 1<=len(fund_ids)<=200 or len(set(fund_ids))!=len(fund_ids):
@@ -146,6 +156,7 @@ def calculate(conn, fund_ids, end_date, anchors, lookup=None):
         anchor=parse_day(item.get('anchor_date')).isoformat()
         if anchor>=end_date: raise ValueError('Each anchor date must be before the end date.')
         checked.append({'key':item['key'][:80],'anchor_date':anchor})
+    compound={a['anchor_date']:over_one_year(a['anchor_date'],end_date) for a in checked}
     output=[]
     for fund_id in fund_ids:
         if isinstance(fund_id,bool) or not isinstance(fund_id,int): raise ValueError('Fund IDs must be integers.')
@@ -172,7 +183,7 @@ def calculate(conn, fund_ids, end_date, anchors, lookup=None):
                 if elapsed<=0: result['unavailable_reason']='NAV dates do not span a positive period.'
                 else:
                     try:
-                        value=((end_nav['nav_scaled']/start_nav['nav_scaled'])-1)*365/elapsed*100
+                        value=annualise(end_nav['nav_scaled']/start_nav['nav_scaled'],elapsed,compound[anchor['anchor_date']])
                         if not math.isfinite(value): raise OverflowError()
                         result['annualised_return_pct']=value
                         result['period_return_pct']=((end_nav['nav_scaled']/start_nav['nav_scaled'])-1)*100

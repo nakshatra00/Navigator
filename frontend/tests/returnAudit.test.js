@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { auditReturn } from '../src/returnAudit.js'
+import { auditReturn, overOneYear } from '../src/returnAudit.js'
 
 test('checks exact NAV dates, annualisation and weighted TER gross arithmetic',()=>{
   const net=(405.2139/390.3384-1)*100,annual=net*365/367
@@ -16,6 +16,12 @@ test('checks exact NAV dates, annualisation and weighted TER gross arithmetic',(
   assert.equal(auditReturn(null).status,'unavailable')
 })
 
+test('periods over one year compound, by the dates asked for',()=>{
+  const net=(48.4971/26.7-1)*100,annual=((48.4971/26.7)**(365/1826)-1)*100
+  const record={start_nav_value:'26.7',end_nav_value:'48.4971',start_nav_date:'2021-12-24',end_nav_date:'2026-12-24',period_return_pct:net,annualised_return_pct:annual}
+  assert.equal(auditReturn(record,{compound:true}).status,'matched');assert.equal(auditReturn(record).status,'mismatch')
+  assert.deepEqual([['2025-12-24','2026-12-24'],['2025-12-23','2026-12-24'],['2024-02-28','2025-02-28'],['2023-02-28','2024-02-29'],['2023-02-27','2024-02-29'],[null,'2026-12-24']].map(d=>overOneYear(...d)),[false,true,false,false,true,false])
+})
 test('one-year validation checks period returns without requiring annualised values',()=>{
   const net=(110/100-1)*100, gross=net+0.4*367/365
   const record={start_nav_value:'100',end_nav_value:'110',start_nav_date:'2025-11-14',end_nav_date:'2026-11-16',period_return_pct:net,average_ter_pct:0.4,estimated_gross_period_return_pct:gross}
