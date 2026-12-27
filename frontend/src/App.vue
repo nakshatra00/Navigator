@@ -68,16 +68,7 @@ onUnmounted(()=>{
   <div v-show="page!=='home'" class="app-shell top-layout" :class="{'motion-paused':motionPaused}"><a href="#main-content" class="skip-link" @click.prevent="$refs.content.focus()">Skip to content</a>
     <header class="masthead">
       <a class="mast-brand" href="#" aria-label="NAVigator home">
-        <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
-          <circle cx="19" cy="21" r="14" stroke="currentColor" stroke-opacity=".7" stroke-width="1.5"/>
-          <path d="M19 7v3m0 22v3M5 21h3m22 0h3" stroke="currentColor" stroke-width="1.5"/>
-          <g class="compass-needle">
-            <path d="M27.5 12.5 22 24l-6-6Z" fill="currentColor"/>
-            <path d="M10.5 29.5 16 18l6 6Z" fill="var(--gold)"/>
-            <circle cx="19" cy="21" r="1.65" fill="var(--wine-dark)"/>
-          </g>
-          <path class="compass-star" d="M31 1.5 32.6 6 37 7.5 32.6 9 31 13.5 29.4 9 25 7.5 29.4 6Z" fill="var(--gold)"/>
-        </svg><span>NAV<span>igator</span></span>
+        <BrandPair light />
       </a>
       <nav ref="navRegion" class="mast-nav" aria-label="Main navigation">
         <a v-for="item in nav" :key="item.id" class="mast-link" :href="'#'+item.id"
@@ -88,7 +79,7 @@ onUnmounted(()=>{
         </button>
         <span v-if="highlight" aria-hidden="true" class="nav-indicator" :style="highlight"></span>
         <div v-show="mobileNav" id="workspace-links">
-          <BrandPair class="compact menu-brand" />
+          <BrandPair class="menu-brand" />
           <a v-for="item in nav" :key="item.id" :href="'#'+item.id" :aria-current="onPage(item)?'page':undefined" @click="mobileNav=false"><Icon :name="item.icon" :size="16" />{{ item.label }}</a>
         </div>
       </nav>
@@ -104,7 +95,7 @@ onUnmounted(()=>{
     <div class="main-shell"><main id="main-content" ref="content" tabindex="-1" :data-view="page">
       <div v-if="error" class="error-banner" role="alert">{{ error }}<button class="button secondary" @click="refresh">Retry connection</button></div>
       <div v-if="!bootstrap&&!error" class="loading-state" role="status">
-        <BrandPair class="compact opening-brand" />
+        <BrandPair light class="opening-brand" />
         <svg class="market-loader" viewBox="0 0 108 48" aria-hidden="true">
         <path d="M3 37 25 19 41 29 63 10 78 22 104 4" />
         <path d="M3 37 25 19 41 29 63 10 78 22 104 4" pathLength="100" />
@@ -132,7 +123,8 @@ onUnmounted(()=>{
 <style scoped>
 #workspace-links .menu-brand { display:none }
 .loading-state .opening-brand { display:flex; justify-content:center; margin-bottom:30px }
-.loading-state .opening-brand img { width:145px }
+.loading-state .opening-brand { font-size:20px }
+.loading-state .opening-brand :deep(.company) { width:130px }
 .mast-footer img { width:132px }
 .mast-menu { display:none }
 .mast-footer .motion { border:0; background:none; padding:0; font-size:13px; color:inherit }
@@ -140,8 +132,6 @@ onUnmounted(()=>{
 @media(prefers-reduced-motion:reduce) { .mast-footer .motion { display:none } }
 @media(min-width:1061px) {
   .masthead { gap:clamp(30px,4vw,72px) }
-  .mast-brand { font-size:19px; gap:8px }
-  .mast-brand svg { width:35px; height:35px }
   .mast-nav { gap:6px }
   .mast-link, .mast-menu { padding-inline:clamp(12px,1.25vw,22px); font-size:15px }
   .mast-dates { gap:18px }
@@ -149,11 +139,10 @@ onUnmounted(()=>{
 }
 @media(max-width:1060px) {
   .mast-menu { display:flex }
-  #workspace-links .menu-brand { display:flex; justify-content:center; padding:6px 0 12px; border-bottom:1px solid var(--line) }
+  #workspace-links .menu-brand { display:flex; justify-content:center; font-size:12.5px; padding:6px 0 12px; border-bottom:1px solid var(--line) }
 }
 @media(max-width:540px) {
     .masthead { gap:4px }
-  .mast-brand { font-size:15px; gap:4px }
   .mast-footer { font-size:12px }
   .mast-footer img { width:110px }
 }

@@ -1,5 +1,7 @@
 <script setup>
 import Icon from '../components/Icon.vue'
+import CompanyLogo from '../components/CompanyLogo.vue'
+import Logo from '../components/Logo.vue'
 import { formatDate } from '../api.js'
 defineProps({ paused: Boolean, latest: Object })
 defineEmits(['toggle'])
@@ -13,20 +15,9 @@ const lines = [
   <main class="landing" :class="{ still: paused }">
     <header>
       <div class="identity">
-        <!-- Use the original artwork as a luminance mask for its two text regions. -->
-        <svg class="amc" viewBox="24 23 710 286" role="img" aria-label="Aditya Birla Capital Asset Management">
-          <defs>
-            <filter id="white-type" color-interpolation-filters="sRGB">
-              <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 -1.32 0 0 1.23"/>
-            </filter>
-            <clipPath id="lettering"><path d="M301 23H735V200H301Z M24 242H734V310H24Z"/></clipPath>
-            <clipPath id="emblem"><path d="M27 27H283V189H27Z M27 218H728V227H27Z"/></clipPath>
-          </defs>
-          <image href="/aditya-birla-asset-management.png" width="780" height="330" clip-path="url(#emblem)"/>
-          <image href="/aditya-birla-asset-management.png" width="780" height="330" clip-path="url(#lettering)" filter="url(#white-type)"/>
-        </svg>
+        <CompanyLogo class="amc" />
         <span aria-hidden="true" class="rule"></span>
-        <span><b>NAV</b>igator</span>
+        <Logo class="name" />
       </div>
       <button :aria-label="paused?'Play motion':'Pause motion'" type="button" @click="$emit('toggle')">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -41,7 +32,7 @@ const lines = [
         <p>Compare mutual fund returns, peer rankings and quartile gaps over time.</p>
         <a href="#returns">Navigate <Icon name="arrow" :size="23" /></a>
       </div>
-      <figure aria-label="Sample comparison. The highlighted fund ranks first among three illustrative funds.">
+      <figure aria-hidden="true">
         <svg class="dial" viewBox="0 0 700 570" aria-hidden="true">
           <defs>
             <radialGradient id="face"><stop stop-color="#ff563c" stop-opacity=".37"/><stop offset="1" stop-color="#520013" stop-opacity=".2"/></radialGradient>
@@ -74,8 +65,6 @@ const lines = [
           <g class="points" fill="#fff3ad">
             <circle cx="221" cy="322" r="4"/><circle cx="489" cy="208" r="5"/>
             <circle cx="667" cy="115" r="6"/><circle class="pulse" cx="667" cy="115" r="13" fill="none" stroke="#ffe197"/>
-            <rect x="556" y="58" width="132" height="36" rx="18" fill="#400514" stroke="#ffda8f88"/>
-            <text x="622" y="82" text-anchor="middle" font-size="17" font-weight="600">Rank 1 of 3</text>
           </g>
         </svg>
       </figure>
@@ -106,7 +95,8 @@ const lines = [
   animation:facet-drift 15s ease-in-out infinite;
 }
 @keyframes facet-drift { 50% { transform:translateX(clamp(18px,4vw,64px)) } }
-.identity { display:flex; align-items:center; gap:clamp(12px,1.55vw,26px); font-size:clamp(21px,calc(2.3*var(--u)),58px); letter-spacing:-.045em }
+.identity { display:flex; align-items:center; gap:clamp(12px,1.55vw,26px) }
+.name { font-size:clamp(17px,calc(2.15*var(--u)),54px) }
 .amc { width:clamp(116px,calc(11.5*var(--u)),300px); height:auto }
 .rule { width:1px; height:clamp(40px,calc(4.2*var(--u)),104px); background:#ffffff80 }
 header,button,a,.kicker { display:flex; align-items:center }
@@ -115,9 +105,7 @@ button { padding:9px 14px; gap:7px; border-radius:24px; font-size:13px; color:#f
 button:hover { background:#ffffff23 }
 .intro { display:grid; grid-template-columns:43fr 57fr; align-items:center; flex:1; padding:1svh 0 }
 .copy { animation:enter .85s ease-out }
-.kicker { text-transform:uppercase; letter-spacing:.2em; font-weight:600; font-size:clamp(12px,calc(.9*var(--u)),22px); color:#ffda99 }
-.kicker { gap:14px }
-.kicker::before { content:""; height:2px; width:38px; background:currentColor }
+.kicker { font-weight:600; font-size:clamp(16px,calc(1.4*var(--u)),36px); color:#ffda99 }
 h1 { font:600 clamp(42px,calc(5.3*var(--u)),150px)/1.1 "Segoe UI",sans-serif; letter-spacing:-.055em; margin:22px 0; color:white }
 p { max-width:25em; font-size:clamp(16px,calc(1.4*var(--u)),36px); line-height:1.6; color:#ffe1df; margin:0 }
 a { width:fit-content; gap:28px; margin-top:36px; background:#fff8eb; color:#8e1121; padding:.95em 1.5em; border-radius:9px; font-weight:650; font-size:clamp(16px,calc(1.25*var(--u)),30px); box-shadow:0 10px 35px #31000d4d; transition:transform .3s,background .3s }
@@ -135,6 +123,12 @@ figure::before {
 @keyframes sunrise { from { opacity:.45; transform:scale(.94) } to { opacity:1; transform:scale(1.06) } }
 .still figure::before { animation-play-state:paused }
 @media(prefers-reduced-motion:reduce){ figure::before { animation:none } }
+@media(max-width:480px){
+  .identity { gap:11px }
+  .amc { width:96px }
+  .rule { height:36px }
+  .name { font-size:14px }
+}
 @media(max-width:410px){
   header button { font-size:0; gap:0; padding:10px }
 }

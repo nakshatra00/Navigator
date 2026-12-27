@@ -29,11 +29,10 @@ main:focus { outline: none; }
   position: relative; z-index: 40; background: var(--crimson); color: white;
   display: flex; align-items: center; gap: 18px; padding: 0 var(--gutter); min-height: 72px;
 }
-.mast-brand { display: inline-flex; align-items: center; gap: 10px; color: white; font-weight: 700; font-size: 21px; }
-.mast-brand span span { font-weight: 400; }
-.mast-brand svg { width: 41px; height: 41px; color: white; background: #ffffff17; border: 1px solid #ffffff50; border-radius: 8px; padding: 2px; }
-.compass-needle { transform-origin: 19px 21px; animation: compass-turn 18s linear infinite; }
-.compass-star { transform-origin: 31px 7.5px; animation: compass-glow 4.5s ease-in-out infinite; }
+.mast-brand { display: flex; flex: none; align-items: center; }
+/* The company logo gives way first; the phone menu shows it instead. */
+@media (max-width: 1240px) { .mast-brand .brand-pair :is(.company, .separator) { display: none; } }
+@media (max-width: 400px) { .mast-brand .brand-pair { font-size: 12px; } }
 .mast-nav, .mast-dates, .mast-dates button, .mast-menu, .mast-link { display: flex; align-items: center; }
 .mast-nav { align-self: stretch; position: relative; gap: 2px; }
 .mast-link, .mast-menu {
@@ -102,8 +101,6 @@ main:focus { outline: none; }
 @media (max-width: 540px) {
   :root { --inset: 12px; --gutter: 12px; --control: 38px; }
   .masthead { gap: 6px; min-height: 60px; }
-  .mast-brand { gap: 5px; font-size: 16px; }
-  .mast-brand svg { width: 31px; height: 31px; }
   .mast-menu { padding: 0 4px; }
   .mast-dates { gap: 8px; }
   .mast-dates button { padding: 8px; border: none; }
@@ -112,11 +109,9 @@ main:focus { outline: none; }
 }
 @media (max-width: 359px) {
   .masthead { padding-inline: 8px; gap: 3px; }
-  .mast-brand { font-size: 14px; gap: 3px; }
   .mast-dates { gap: 5px; }
   .mast-dates button { padding-inline: 4px; }
 }
-@media (max-width: 319px) { .mast-brand > span { display: none; } }
 
 /* Page headings, surfaces, actions and fields */
 .page-heading, .heading-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -422,12 +417,6 @@ dialog::backdrop { background: rgb(18 24 39 / 42%); }
 }
 /* Only the decorative loops pause. Busy indicators track real work. */
 .motion-paused { --ambient-state: paused; }
-.compass-needle, .compass-star { animation-play-state: var(--ambient-state, running); }
-@keyframes compass-turn { to { transform: rotate(1turn); } }
-@keyframes compass-glow {
-  0%, 100% { opacity: .72; transform: scale(.84); }
-  50% { opacity: 1; transform: scale(1.1); }
-}
 /* Independent translation lets the entrance finish before the slow drift. */
 @keyframes facet-drift {
   0%, 100% { translate: 0; }
@@ -671,7 +660,7 @@ th[aria-sort=ascending] .sort-header span::before, th[aria-sort=descending] .sor
 .filters input[type=search] { flex: 1 1 280px; max-width: 520px; }
 .filters select { width: 230px; }
 .filters .count { font-size: 13px; color: var(--subtle); }
-.grid-scroll { overflow-x: auto; container-type: inline-size; transition: opacity .15s; }
+.grid-scroll { position: relative; overflow-x: auto; container-type: inline-size; transition: opacity .15s; }
 .grid-scroll.busy { opacity: .5; }
 .grid { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 .top-layout .grid :is(td,th) { height: 38px; padding: 0 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid #eef0f2; font-size: 14px; color: var(--ink); background: none; }
