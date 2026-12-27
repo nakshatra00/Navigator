@@ -11,7 +11,7 @@ from navdb import core, workspace
 from navdb.amfi_link import relink
 from navdb.amfi_load import open_store
 from navdb.api import create_app
-from navdb.transfer import export
+from navdb.transfer import CURRENT, adopt, backup, counts, export
 from test_amfi_store import CODE, HEAD, Store, iso, workbook
 
 
@@ -119,6 +119,26 @@ class Workspace(Store):
         copy = next((self.root / 'reports').glob('NAV-Office-*'))
         self.assertEqual(json.loads((copy / 'transfer.json').read_text())['counts']['workspace.sqlite']['peer_set_memberships'], 2)
         self.assertFalse((copy / 'data/nav.sqlite').exists())
+
+    def test_a_new_server_folder_keeps_the_servers_saved_work(self):
+        self.earlier('12'); self.open().close()
+        def package(name):
+            root = self.root / name; (root / 'data').mkdir(parents=True)
+            backup(self.root / 'data/amfi.sqlite', root / 'data/amfi.sqlite')
+            backup(self.root / 'data/workspace.sqlite', root / 'data/workspace-from-other-pc.sqlite')
+            with closing(sqlite3.connect(root / 'data/workspace-from-other-pc.sqlite')) as db: db.execute("UPDATE peer_sets SET name='Other PC'"); db.commit()
+            with closing(sqlite3.connect(root / 'data/amfi.sqlite')) as db: (root / 'server.json').write_text(json.dumps(counts(db, CURRENT['amfi.sqlite'][0])))
+            return root
+        old = self.root / 'old'; (old / 'data').mkdir(parents=True); (old / 'data/nav.sqlite').write_bytes((self.root / 'data/nav.sqlite').read_bytes())
+        first = package('first'); names, _ = adopt(first, old)
+        self.assertTrue(names); self.assertNotIn('Other PC', names)
+        self.assertFalse((old / 'data/workspace.sqlite').exists())
+        with closing(sqlite3.connect(first / 'data/workspace.sqlite')) as db: db.execute("UPDATE peer_sets SET name='Renamed on the server'"); db.commit()
+        self.assertEqual(adopt(package('second'), first)[0], ['Renamed on the server'])
+        third = package('third')
+        with self.assertRaisesRegex(ValueError, 'No NAVigator data'): adopt(third, self.root / 'nowhere')
+        self.assertEqual(adopt(third)[0], ['Other PC'])
+        with self.assertRaisesRegex(ValueError, 'already set up'): adopt(third)
 
 
 class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):

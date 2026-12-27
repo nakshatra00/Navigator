@@ -1,5 +1,45 @@
 # NAVigator on a Windows office laptop
 
+## Copy it from GitHub and run it
+
+The `database` branch of this private repository holds everything in one download: the app, AMFI's data, Python and Node. Nothing has to be installed except Git, on the PC that downloads. It needs 64-bit Windows and about 4 GB free. Paste these into Command Prompt (`cmd`), one block at a time.
+
+**1. Download**, on a PC with internet. Git may ask you to sign in to GitHub.
+
+```bat
+cd /d "%USERPROFILE%"
+git clone --depth 1 -b database https://github.com/nakshatra00/Navigator.git NAVigator-Download
+cd NAVigator-Download
+unpack.cmd
+```
+
+`unpack.cmd` joins the parts into `NAVigator.zip`, checks it and extracts the `NAVigator-Server` folder.
+
+**2. Only for a server without internet:** copy `NAVigator.zip` to the shared drive, then to a folder on the server's own drive, beside the earlier NAVigator folder and not over it. On the server, open that folder in Command Prompt and extract it:
+
+```bat
+tar -xf NAVigator.zip
+```
+
+If `tar` is not recognised, right-click the zip and choose **Extract All**.
+
+**3. Set up**, once, from the folder that holds `NAVigator-Server...`. Close any earlier NAVigator on that computer first.
+
+```bat
+cd NAVigator-Server*
+"1 Set up NAVigator.cmd"
+```
+
+It asks for the NAVigator folder used on that computer until now. Paste its path and press Enter: peer sets, snapshots and anchor dates are copied from there, and that folder is only read. If there is none, just press Enter to start with the peer sets saved in the download.
+
+**4. Start**, every time, from the same folder. Keep the window open; it prints the addresses to use.
+
+```bat
+"2 Start NAVigator.cmd"
+```
+
+**5. Update the data later.** With internet, click **Update Latest** on Data Update. Without it, use the update button described under Updating data. There is no need to download from GitHub again for new data. For a new version of the app, repeat all steps with a new download folder name, and give the present folder in step 3.
+
 ## First setup
 
 1. Copy the **entire NAV-Office folder** onto the laptop's local drive. Keep the original as a backup. The databases total about 2 GB. The source ZIP does not contain your data.
@@ -28,6 +68,14 @@ Everyone who can reach this site can modify shared data without a login. Use onl
 - **Complete to** is the last day for which at least 90% as many values were published as on the busiest day of the past month. It stays on the last business day over weekends and holidays, and comparisons open on it. Some funds can be newer or older. Check the last ten runs on the page and the JSON reports in `reports/manual_updates`. **Refresh** in the header reloads data without downloading from AMFI.
 - An update always reaches back to the newest date held, so missed weeks fill in on their own. To fetch particular dates again, run `set PYTHONPATH=src` and then `.venv\\Scripts\\python.exe -m navdb update --start 2026-11-01 --end 2026-11-30`. Use at most 90 days per run.
 - Only one update runs at once. If a crash leaves a lock, stop both windows, confirm no update command is active, then delete `data/manual_update.lock` and `data/amfi.lock` before restarting.
+
+## A server without internet
+
+Run `npm run server` on a PC that has the current data. It makes a `NAVigator-Server` folder in `reports` that needs nothing installed: Python, Node, the website and AMFI's data are inside. It does not change any other folder.
+
+1. Copy the folder to a drive on the server itself, beside the earlier NAVigator folder and not over it.
+2. Close the earlier NAVigator on the server, then double-click **1 Set up NAVigator** and give it the earlier folder. Peer sets, snapshots and anchor dates are copied from there; the earlier folder is only read, so it stays as the backup.
+3. Double-click **2 Start NAVigator** and keep its window open. It prints the addresses to share.
 
 ## Moving again or making a backup
 

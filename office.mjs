@@ -1,7 +1,7 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
-import { networkInterfaces } from 'node:os'
+import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 
 process.chdir(import.meta.dirname)
@@ -31,7 +31,17 @@ if (mode === 'setup') {
     writeFileSync('data/transfer-verified', new Date().toISOString())
   }
   console.log('Setup complete. Start npm run backend, then npm run serve in a second terminal.')
-} else if (mode === 'serve') {
+} else if (mode === 'serve' || mode === 'start') {
+  if (mode === 'start') {
+    if (!existsSync('data/workspace.sqlite')) { console.error('Run "1 Set up NAVigator" first.'); process.exit(1) }
+    const answers = () => fetch('http://127.0.0.1:8766/api/security-token').then(r => r.ok, () => false)
+    if (await answers()) { console.error('Another NAVigator is already running on this computer. Close its windows first.'); process.exit(1) }
+    const backend = spawn(python, ['-m','navdb','serve','--port','8766'], {stdio:'inherit', env:{...process.env, PYTHONPATH:join(process.cwd(),'src'), PYTHONUTF8:'1'}})
+    backend.on('error', error => { console.error(error.message); process.exit(1) })
+    backend.on('exit', () => { console.error('NAVigator stopped.'); process.exit(1) })
+    process.on('exit', () => backend.kill())
+    while (!await answers()) await new Promise(done => setTimeout(done, 500))
+  }
   if (existsSync('frontend/node_modules/vite/bin/vite.js')) {
     run(process.execPath, ['node_modules/vite/bin/vite.js','build'], 'frontend')
   }
@@ -41,7 +51,7 @@ if (mode === 'setup') {
     process.exit(1)
   })
   const privateIP = ip => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
-  const hosts = new Set(['localhost:5174','127.0.0.1:5174'])
+  const hosts = new Set(['localhost:5174','127.0.0.1:5174',hostname().toLowerCase() + ':5174'])
   for (const item of Object.values(networkInterfaces()).flat()) {
     if (item.family === 'IPv4' && privateIP(item.address)) hosts.add(item.address + ':5174')
   }
@@ -68,12 +78,14 @@ if (mode === 'setup') {
     })
     req.pipe(upstream)
   })
-  server.on('error', error => { console.error(error.message); process.exitCode = 1 })
+  server.on('error', error => { console.error(error.message); process.exit(1) })
   server.listen(5174,process.env.NAVDB_LOCAL_ONLY ? '127.0.0.1' : '0.0.0.0', () => {
     for (const host of hosts) {
       if (!process.env.NAVDB_LOCAL_ONLY || host.startsWith('127.')) console.log('NAVigator  http://' + host + '/#updates')
     }
   })
+} else if (mode === 'server') {
+  run(python,['-m','navdb.transfer','server',process.execPath])
 } else if (mode === 'transfer' || mode === 'verify') {
   run(python,['-m','navdb.transfer',mode])
 } else if (mode === 'backend' || mode === 'update') {

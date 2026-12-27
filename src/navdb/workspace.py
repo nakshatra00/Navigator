@@ -38,7 +38,8 @@ def script(conn, name):
             conn.execute(statement); statement = ''
 
 
-def connect(root: Path = core.DEFAULT_ROOT):
+def connect(root: Path = core.DEFAULT_ROOT, earlier: Path | None = None):
+    """earlier: a nav.sqlite outside this folder to copy saved work from, when the workspace is made."""
     root = Path(root).resolve()
     store, path = root / 'data/amfi.sqlite', root / 'data/workspace.sqlite'
     if not store.exists():
@@ -54,7 +55,7 @@ def connect(root: Path = core.DEFAULT_ROOT):
         linked = conn.execute("SELECT value FROM amfi.build_info WHERE key='linked_at'").fetchone()
         if not linked: raise ValueError('data/amfi.sqlite is not complete yet. Wait for amfi-build to finish.')
         if version == 0:
-            with guard: create(conn, root)
+            with guard: create(conn, earlier or root / 'data/nav.sqlite')
         script(conn, 'workspace_views.sql')
         conn.commit()
         stamp = f'{linked[0]} {COUNTED}'
@@ -72,9 +73,8 @@ def seen(conn):
     return row[0] if row else None
 
 
-def create(conn, root):
+def create(conn, old):
     """Make the workspace once, copying saved work from the earlier database when there is one. nav.sqlite is only read."""
-    old = root / 'data/nav.sqlite'
     if old.exists(): conn.execute('ATTACH ? AS old', (old.as_uri() + '?mode=ro',))
     try:
         conn.execute('BEGIN IMMEDIATE')
