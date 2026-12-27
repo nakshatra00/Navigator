@@ -20,7 +20,8 @@
   --gutter: clamp(16px, 2vw, 32px);
   --control: 34px;
 }
-body, .top-layout { background: #f6f5f3; color: var(--ink); }
+body { background: var(--wine-dark); }
+.top-layout { color: var(--ink); }
 .top-layout main { max-width: 1780px; margin: auto; padding: var(--title-inset) var(--gutter) 32px; }
 main:focus { outline: none; }
 .skip-link:focus { z-index: 200; }
@@ -121,14 +122,12 @@ main:focus { outline: none; }
 .page-heading, .heading-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
 .main-shell { isolation: isolate; overflow-x: clip; }
 .page-heading { position: relative; margin-bottom: var(--title-inset); min-height: var(--control); }
-/* Full width behind the heading even when the page title wraps or the workspace has a maximum width. */
-.page-heading::before, .page-heading::after {
-  content: ""; position: absolute; z-index: -1; pointer-events: none;
-  top: calc(-1 * var(--title-inset)); bottom: calc(-1 * var(--title-inset) - 32px);
-  left: 50%; width: 100vw; margin-left: -50vw;
-}
-.page-heading::before { background: var(--red-gradient); }
-.page-heading::after {
+/* The brand background fills every workspace page and stays still while the page scrolls. */
+.main-shell::before, .main-shell::after { content: ""; position: fixed; z-index: -1; pointer-events: none; }
+.main-shell::before { inset: 0; background: var(--red-gradient); }
+/* Wider than the window, so its edges never show as it drifts. */
+.main-shell::after {
+  inset: 0 -80px;
   background:
     linear-gradient(132deg, transparent 54%, #ffbb5116 54% 61%, #ff794315 61% 72%, transparent 72%),
     linear-gradient(56deg, transparent 63%, #72001726 63% 74%, #ffd6840c 74% 85%, transparent 85%);
@@ -347,7 +346,7 @@ dialog::backdrop { background: rgb(18 24 39 / 42%); }
 .top-layout :is(.stat-card,.quality-cards .panel) > strong { font-size: 24px; letter-spacing: -.4px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .top-layout .overview-grid .panel { padding: var(--inset); }
 .top-layout .overview-grid .panel-heading { padding: 0; }
-.top-layout .starter-panel { background: #fffaf0; }
+.top-layout .starter-panel { background: white; }
 .top-layout .starter-panel h2 { font-size: 20px; color: var(--wine-dark); }
 .top-layout .starter-panel p { font-size: 14px; color: var(--subtle); }
 .top-layout .starter-panel .eyebrow { font-size: 12px; color: var(--wine); letter-spacing: .04em; }
@@ -462,7 +461,7 @@ dialog::backdrop { background: rgb(18 24 39 / 42%); }
 }
 @media (prefers-reduced-motion: reduce) {
   .motion-toggle, .updates .notice[role=status]::after, .sheet-controls .sheet-primary[aria-busy=true]::after { display: none; }
-  .page-heading::after, .page-heading > div:first-child, #workspace-links, .modal[open], .toast { animation: none; }
+  .main-shell::after, .page-heading > div:first-child, #workspace-links, .modal[open], .toast { animation: none; }
   .top-layout button:active:not(:disabled) { transform: none; }
 }
 /* Navigation and action icons */
@@ -604,7 +603,7 @@ th[aria-sort=ascending] .sort-header span::before, th[aria-sort=descending] .sor
 .top-layout .mast-dates button svg { color: var(--gold); }
 .top-layout .page-heading .sheet-link { border-color: #f4d79980; color: #ffedc8; }
 .top-layout :is(.stat-card, .quality-cards .panel, .updates article) {
-  background: linear-gradient(125deg, #fffaf0, white 62%); border-top-color: #ddb974;
+  background: white; border-top-color: #ddb974;
 }
 .top-layout :is(.stat-icon, .decor-icon, .step-number) { color: var(--bronze); background: var(--ivory); }
 .top-layout .quality-cards .panel > svg { color: var(--bronze); }
@@ -616,16 +615,15 @@ th[aria-sort=ascending] .sort-header span::before, th[aria-sort=descending] .sor
 .top-layout .anchor-card.selected strong { color: var(--wine-dark); }
 .top-layout .collection-item.active .collection-icon { color: var(--bronze); }
 .top-layout .modal-actions .button.primary:is(.danger,.danger-text) { color: white; background: var(--wine); border-color: var(--wine); }
-/* Quiet page furniture: a slim bar on top, plain titles, wine only for the main action. */
+/* A slim bar on top and plain titles. Wine marks the main action, or gold where it sits on the background. */
 .masthead { min-height: 56px; }
 .top-layout main { padding-top: 20px; }
-.page-heading::before, .page-heading::after { content: none; }
-.top-layout .page-heading :is(h1, h1 + p, .pill, .sheet-link) { color: var(--ink); }
 .top-layout .page-heading h1 { font-size: 25px; }
-.top-layout .page-heading h1 + p { color: var(--subtle); }
-.top-layout .page-heading .pill { background: white; border-color: var(--line); }
-.top-layout .page-heading .sheet-link { color: var(--wine); background: white; border-color: var(--field-border); }
-.top-layout .page-heading .sheet-link:hover { background: var(--surface); }
+.top-layout .page-heading h1 + p { color: #ffe1df; }
 .top-layout :is(.button.primary,.sheet-primary):not(:disabled) { background: var(--wine); color: white; border-color: var(--wine); box-shadow: none; }
 .top-layout :is(.button.primary,.sheet-primary):not(:disabled):hover { background: var(--wine-dark); color: white; border-color: var(--wine-dark); }
 .mast-dates > span { display: flex; gap: 5px; align-items: baseline; }
+.top-layout .page-heading :is(.button.primary,.sheet-primary):not(:disabled) { background: var(--champagne); color: #450b16; border-color: var(--gold-edge); }
+.top-layout .page-heading :is(.button.primary,.sheet-primary):not(:disabled):hover { background: #ffe4a7; }
+.top-layout .loading-state, .top-layout .loading-state h2 { color: white; }
+.top-layout main > .footnote, .top-layout main > div > .footnote { color: #ffe1df; }

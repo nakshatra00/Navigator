@@ -2,13 +2,13 @@
 .headline,.tools,.periods,.snapshot-note { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
 .headline { min-height:44px; row-gap:8px }
 .tools { margin-left:auto }
-.quiet { color:var(--subtle); font-size:15px; margin-left:4px }
+.quiet { color:#ffe1df; font-size:15px; margin-left:4px }
 .note-pill { font-size:13px; color:var(--bronze); background:var(--ivory); border-radius:5px; padding:3px 9px }
 .returns :is(.switch,summary,.menu-actions button,.menu-actions :deep(.table-export)),.top-layout .returns .as-of input { min-height:36px; border-radius:7px }
 .switch { display:flex; padding:3px; background:#e8eaed }
 .switch button { border:0; background:none; border-radius:5px; padding:0 14px; font-size:14px; color:var(--subtle) }
 .switch button[aria-pressed=true] { background:white; color:var(--wine); font-weight:600; box-shadow:0 1px 2px #0003 }
-.as-of { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--subtle) }
+.top-layout .returns .as-of { display:flex; align-items:center; gap:8px; font-size:14px; color:#ffe1df }
 .menu { position:relative }
 .menu summary { display:flex; align-items:center; list-style:none; cursor:pointer; padding:0 13px; font-size:14px; background:white; border:1px solid var(--field-border) }
 .menu summary::-webkit-details-marker { display:none }
@@ -27,12 +27,13 @@ fieldset small { margin-left:auto; color:var(--subtle) }
 .snapshot-note { justify-content:space-between; margin-top:12px; padding:8px 14px; border-radius:8px; background:var(--ivory); font-size:14px }
 .snapshot-note button { min-height:32px; border-radius:6px }
 .sheet-error { margin-top:12px }
-.periods { flex-wrap:nowrap; align-items:stretch; border-bottom:1px solid var(--line); margin:12px 0 16px }
+.periods { flex-wrap:nowrap; align-items:stretch; border-bottom:1px solid #ffffff38; margin:12px 0 16px }
 .tabs { display:flex; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none }
-.tabs button { flex:none; border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:9px 14px 8px; font-size:15px; color:var(--subtle) }
-.tabs button:hover { color:var(--wine) }
-.tabs button[aria-pressed=true] { color:var(--wine); font-weight:600; border-bottom-color:var(--wine) }
-.date-menu summary { border:0; background:none; height:100%; color:var(--wine); font-weight:600 }
+.tabs button { flex:none; border:0; border-bottom:3px solid transparent; border-radius:0; background:none; padding:9px 14px 8px; font-size:15px; color:#ffe1df }
+.tabs button:hover { color:white }
+.tabs button[aria-pressed=true] { color:white; font-weight:600; border-bottom-color:var(--gold) }
+.tabs button:focus-visible,.top-layout .returns :is(.date-menu,.method) > summary:focus-visible { outline-color:var(--gold); outline-offset:-2px }
+.menu.date-menu > summary { border:0; background:none; height:100%; color:var(--gold); font-weight:600 }
 .own { display:flex; align-items:center; gap:clamp(20px,4vw,72px); margin-bottom:14px; padding:12px 24px; background:white; border:1px solid var(--line); border-left:4px solid var(--gold-edge); border-radius:10px }
 .own > div:first-child { flex:1; min-width:0 }
 .own small { display:block; font-size:13px; color:var(--subtle) }
@@ -40,10 +41,10 @@ fieldset small { margin-left:auto; color:var(--subtle) }
 .own > div:first-child strong { white-space:normal }
 .own em { font-style:normal; font-weight:400; font-size:14px; color:var(--subtle) }
 .up { color:#1d7044 } .down { color:#b3202f }
-.range,.data-note { font-size:14px; color:var(--subtle); margin:0 0 12px }
-.data-note { color:#7b4a08 }
-.method { margin-top:14px; font-size:13px; color:var(--subtle) }
-.method summary { width:fit-content; cursor:pointer; color:var(--wine); font-weight:600 }
+.range { font-size:14px; color:#ffe1df; margin:0 0 12px }
+.data-note { font-size:14px; color:#6b3f05; background:var(--ivory); border-radius:8px; padding:8px 14px; margin:0 0 12px }
+.method { margin-top:14px; font-size:13px; color:#ffe1df }
+.method summary { width:fit-content; cursor:pointer; color:var(--gold); font-weight:600 }
 .method p { max-width:110ch; margin:8px 0 }
 @media(max-width:900px) {
   .own { flex-wrap:wrap; gap:12px 28px; padding:12px 16px }

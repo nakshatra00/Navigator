@@ -31,7 +31,7 @@ watch(()=>props.bootstrap,load)
 </template>
 <style scoped>
 /* The peer set is the page title and the way to change it. */
-.top-layout .peer-title { field-sizing:content; width:auto; max-width:100%; border:0; background-color:transparent; font-size:25px; font-weight:600; letter-spacing:-.4px; padding:2px 4px 2px 0; cursor:pointer }
-.top-layout .peer-title:hover { color:var(--wine) }
-.peer-title option { font-size:15px; letter-spacing:0 }
+.top-layout .peer-title { field-sizing:content; width:auto; max-width:100%; border:0; background-color:transparent; color:white; font-size:25px; font-weight:600; letter-spacing:-.4px; padding:2px 4px 2px 0; cursor:pointer }
+.top-layout .peer-title:hover { color:var(--gold) }
+.peer-title option { color:var(--ink); background:white; font-size:15px; letter-spacing:0 }
 </style>

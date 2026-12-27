@@ -271,7 +271,7 @@ onUnmounted(()=>{clearTimeout(timer);runRequest++})
 <style scoped>
 .top-layout .returns .pick { width:auto; min-height:36px; border-radius:7px; font-size:14px }
 .view-options { display:flex; align-items:center; gap:10px; padding-bottom:6px }
-.view-options label { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--subtle) }
+.view-options label { display:flex; align-items:center; gap:8px; font-size:14px; color:#ffe1df }
 .top-layout .returns .view-options input { width:auto; min-height:36px; border-radius:7px }
 .top-layout .returns .view-options input[type=number] { width:84px }
 .results { transition:opacity .15s } .results.busy .graph-body { opacity:.45 }
