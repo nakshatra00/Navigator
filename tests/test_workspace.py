@@ -175,7 +175,11 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await self.get('/api/nav', series_id=12)), 120)
         self.assertEqual((await self.client.get('/api/nav', params={'series_id': 1})).status_code, 404)      # Regular plans stay out of the app for now
         self.assertEqual((await self.get('/api/peers/5/comparisons/1'))['result']['funds'][0]['fund_id'], 11)
+        self.assertEqual((await self.get('/api/funds', peer_id=5, as_of='2024-03-01'))['items'][-1]['amfi_code'], '12')
         self.assertEqual((await self.get('/api/issues'))['total'], b['stats']['open_issues'])
+        with closing(sqlite3.connect(self.root / 'data/amfi.sqlite')) as c, c: c.execute("INSERT INTO nav_revision VALUES(12,'2024-03-01',1050000000,1,7)")
+        issue = (await self.get('/api/issues', kind='nav_revised_by_amfi'))['items'][0]
+        self.assertEqual(issue['detail'], '2024-03-01: earlier value 10.5 was later replaced'); self.assertIn('(12)', issue['entity'])
         matrix = (await self.client.get('/api/export', params={'peer_id': 5, 'dataset': 'nav_matrix', 'as_of': '2024-03-01'})).text
         self.assertIn('AMFI code,2,12', matrix)
 

@@ -4,8 +4,8 @@ import { api } from '../api.js'
 import PeerComparison from '../components/PeerComparison.vue'
 import ReturnHistory from '../components/ReturnHistory.vue'
 
-const props=defineProps({bootstrap:Object,initialPeerId:Number,view:String})
-const emit=defineEmits(['navigate','notify','managePeer','openFund','choose'])
+const props=defineProps({bootstrap:Object,initialPeerId:Number,view:String,chooseDates:Boolean})
+const emit=defineEmits(['navigate','notify','managePeer','openFund','choose','datesOpened'])
 const peers=ref([]),selectedId=ref(props.initialPeerId||Number(props.bootstrap.settings.banking_comparison_peer_id)||''),error=ref(''),loading=ref(true)
 const activePeers=computed(()=>peers.value.filter(p=>!p.archived&&!p.category_archived&&!p.subcategory_archived))
 const selected=computed(()=>activePeers.value.find(p=>p.id===Number(selectedId.value)))
@@ -24,7 +24,7 @@ watch(()=>props.bootstrap,load)
 <template>
   <h1 class="sr-only">{{ view==='history'?'Returns history':'Returns' }}</h1>
   <div v-if="error" class="error-banner" role="alert">{{ error }}<button class="text-button" @click="load">Retry</button></div>
-  <component :is="view==='history'?ReturnHistory:PeerComparison" v-if="selected" :key="view==='history'?'history':selected.id" :peer-id="selected.id" :bootstrap="bootstrap" @notify="emit('notify',$event)" @manage-peer="emit('managePeer',$event)" @open-fund="emit('openFund',$event)">
+  <component :is="view==='history'?ReturnHistory:PeerComparison" v-if="selected" :key="view==='history'?'history':selected.id" :peer-id="selected.id" :bootstrap="bootstrap" v-bind="view==='history'?{}:{chooseDates,onDatesOpened:()=>emit('datesOpened')}" @notify="emit('notify',$event)" @manage-peer="emit('managePeer',$event)" @open-fund="emit('openFund',$event)">
     <select v-model="selectedId" class="peer-title" aria-label="Peer set"><option v-for="peer in activePeers" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select>
   </component>
   <section v-else-if="!error" class="panel empty-workspace"><h2>{{ loading?'Loading peer sets…':'Create a peer set to compare returns.' }}</h2><button v-if="!loading" class="button primary" @click="emit('navigate','peers')">Open peer sets</button></section>

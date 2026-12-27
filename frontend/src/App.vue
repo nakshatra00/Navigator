@@ -5,21 +5,17 @@ import Icon from './components/Icon.vue'
 import FundDetail from './components/FundDetail.vue'
 import BrandPair from './components/BrandPair.vue'
 import Landing from './pages/Landing.vue'
-import Overview from './pages/Overview.vue'
 import Funds from './pages/Funds.vue'
 import Peers from './pages/Peers.vue'
 import Taxonomy from './pages/Taxonomy.vue'
 import Quality from './pages/Quality.vue'
 import Returns from './pages/Returns.vue'
-import AnchorDates from './pages/AnchorDates.vue'
 import Updates from './pages/Updates.vue'
 import Downloads from './pages/Downloads.vue'
-const nav=[{id:'downloads',label:'Download NAV',icon:'download'},{id:'updates',label:'Data Update',icon:'refresh'},{id:'overview',label:'Overview',icon:'grid'},{id:'funds',label:'Fund library',icon:'funds'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'anchors',label:'Anchor dates',icon:'calendar'},{id:'taxonomy',label:'Classifications',icon:'layers'},{id:'quality',label:'Data quality',icon:'shield'}]
-const primaryNav=['returns','history','downloads','peers','funds'].map(id=>nav.find(item=>item.id===id))
-const navigationGroups=[
-  {label:'Research',ids:['returns','history','downloads','peers','funds','overview']},
-  {label:'Data & settings',ids:['updates','quality','anchors','taxonomy']}
-].map(group=>({label:group.label,items:group.ids.map(id=>nav.find(item=>item.id===id))}))
+const nav=[{id:'returns',label:'Returns',icon:'returns'},{id:'history',label:'Returns history',icon:'history'},{id:'downloads',label:'Download NAV',icon:'download'},{id:'peers',label:'Peer sets',icon:'peers'},{id:'funds',label:'Fund library',icon:'funds'},{id:'updates',label:'Data',icon:'database',pages:['updates','quality','taxonomy']}]
+const onPage=item=>(item.pages||[item.id]).includes(page.value),pages=nav.flatMap(item=>item.pages||[item.id])
+// Pages that moved, so that saved links still work.
+const moved={rolling:'history',overview:'updates',anchors:'returns'},chooseDates=ref(false)
 const page=ref(location.hash?'returns':'home'),bootstrap=ref(null),error=ref(''),refreshing=ref(false),fundId=ref(null),toast=ref(''),mobileNav=ref(false),returnsPeer=ref(null)
 const navRegion=ref(null), menuTrigger=ref(null)
 const motionKey='navigator.pauseBackgroundMotion'
@@ -48,9 +44,8 @@ function positionHighlight(){
 }
 watch(page,positionHighlight,{flush:'post'})
 let timer
-const current=computed(()=>nav.find(item=>item.id===page.value)||nav[0])
-function syncRoute(){const hash=location.hash.slice(1).replace(/^rolling$/,'history'); // Rolling returns is now part of Returns history.
-  page.value=!hash?'home':nav.some(item=>item.id===hash)?hash:'returns';mobileNav.value=false}
+function syncRoute(){const asked=location.hash.slice(1),hash=moved[asked]||asked;if(asked==='anchors')chooseDates.value=true
+  page.value=!hash?'home':pages.includes(hash)?hash:'returns';mobileNav.value=false}
 function navigate(id){location.hash=id;syncRoute()}
 async function refresh(){refreshing.value=true;error.value='';try{bootstrap.value=await api('/bootstrap')}catch(e){error.value=e.message}finally{refreshing.value=false}}
 function notify(message){toast.value=message;clearTimeout(timer);timer=setTimeout(()=>toast.value='',5000)}
@@ -85,32 +80,16 @@ onUnmounted(()=>{
         </svg><span>NAV<span>igator</span></span>
       </a>
       <nav ref="navRegion" class="mast-nav" aria-label="Main navigation">
-        <a v-for="item in primaryNav" :key="item.id" class="mast-link" :href="'#'+item.id"
-           :aria-current="page===item.id?'page':undefined" @click="mobileNav=false">{{ item.label }}</a>
-        <button ref="menuTrigger" class="mast-menu" :class="{secondaryPage:!primaryNav.includes(current)}"
-                :aria-expanded="mobileNav" aria-controls="workspace-links" @click="mobileNav=!mobileNav">
-          <span class="mast-wide">More</span>
-          <span class="mast-small">Menu</span>
+        <a v-for="item in nav" :key="item.id" class="mast-link" :href="'#'+item.id"
+           :aria-current="onPage(item)?'page':undefined" @click="mobileNav=false">{{ item.label }}</a>
+        <button ref="menuTrigger" class="mast-menu" :aria-expanded="mobileNav" aria-controls="workspace-links" @click="mobileNav=!mobileNav">
+          Menu
           <Icon name="chevron" :size="14" />
         </button>
         <span v-if="highlight" aria-hidden="true" class="nav-indicator" :style="highlight"></span>
         <div v-show="mobileNav" id="workspace-links">
           <BrandPair class="compact menu-brand" />
-          <div v-for="group in navigationGroups" :key="group.label" class="link-group">
-            <strong>{{ group.label }}</strong>
-            <a v-for="item in group.items" :key="item.id" :href="'#'+item.id"
-               :class="{primaryLink:primaryNav.includes(item)}" :aria-current="page===item.id?'page':undefined"
-               @click="mobileNav=false">
-              <Icon :name="item.icon" :size="16" />{{ item.label }}
-            </a>
-          </div>
-          <button type="button" class="motion-toggle" @click="toggleMotion">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <path v-if="motionPaused" d="M4 2l10 6-10 6Z"/>
-              <path v-else d="M3 2h3v12H3zm7 0h3v12h-3z"/>
-            </svg>
-            {{ motionPaused ? 'Resume background motion' : 'Pause background motion' }}
-          </button>
+          <a v-for="item in nav" :key="item.id" :href="'#'+item.id" :aria-current="onPage(item)?'page':undefined" @click="mobileNav=false"><Icon :name="item.icon" :size="16" />{{ item.label }}</a>
         </div>
       </nav>
       <div class="mast-dates" v-if="bootstrap">
@@ -131,11 +110,9 @@ onUnmounted(()=>{
         <path d="M3 37 25 19 41 29 63 10 78 22 104 4" pathLength="100" />
       </svg><h2>Opening workspace…</h2></div>
       <template v-if="bootstrap && page!=='home'">
-        <Overview v-if="page==='overview'" :bootstrap="bootstrap" @navigate="navigate" />
-        <Funds v-else-if="page==='funds'" :bootstrap="bootstrap" @open-fund="fundId=$event" />
-        <Peers v-else-if="page==='peers'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @changed="refresh" @notify="notify" @open-fund="fundId=$event" @open-returns="returnsPeer=$event;navigate('returns')" />
-        <Returns v-else-if="page==='returns'||page==='history'" :view="page" @choose="returnsPeer=$event" @open-fund="fundId=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" @notify="notify" />
-        <AnchorDates v-else-if="page==='anchors'" @navigate="navigate" @notify="notify" />
+        <Funds v-if="page==='funds'" :bootstrap="bootstrap" @open-fund="fundId=$event" />
+        <Peers v-else-if="page==='peers'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @choose="returnsPeer=$event" @changed="refresh" @notify="notify" @open-fund="fundId=$event" @open-returns="returnsPeer=$event;navigate('returns')" />
+        <Returns v-else-if="page==='returns'||page==='history'" :view="page" :choose-dates="chooseDates" @dates-opened="chooseDates=false" @choose="returnsPeer=$event" @open-fund="fundId=$event" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @navigate="navigate" @manage-peer="returnsPeer=$event;navigate('peers')" @notify="notify" />
         <Taxonomy v-else-if="page==='taxonomy'" :bootstrap="bootstrap" @changed="refresh" @notify="notify" />
         <Updates v-else-if="page==='updates'" :bootstrap="bootstrap" @changed="refresh" />
         <Quality v-else-if="page==='quality'" :bootstrap="bootstrap" />
@@ -145,7 +122,7 @@ onUnmounted(()=>{
     <footer class="mast-footer">
       <img src="/aditya-birla-asset-management.png" alt="Aditya Birla Capital Asset Management" />
       <span>Aditya Birla Sun Life AMC Ltd.</span>
-      <nav aria-label="Footer navigation"><a href="#returns">Returns</a><a href="#history">Returns history</a><a href="#peers">Peer sets</a></nav>
+      <nav aria-label="Footer navigation"><a href="#returns">Returns</a><a href="#history">Returns history</a><a href="#peers">Peer sets</a><button type="button" class="motion" @click="toggleMotion">{{ motionPaused ? 'Resume background motion' : 'Pause background motion' }}</button></nav>
     </footer>
     <div v-if="toast" class="toast" role="status"><span class="toast-icon"><Icon name="check" :size="17" /></span>{{ toast }}<button class="icon-button" aria-label="Dismiss notification" @click="toast=''">×</button></div>
     <FundDetail v-if="fundId&&bootstrap" :key="fundId" :fund-id="fundId" :bootstrap="bootstrap" @close="fundId=null" @changed="refresh" @notify="notify" />
@@ -157,9 +134,10 @@ onUnmounted(()=>{
 .loading-state .opening-brand { display:flex; justify-content:center; margin-bottom:30px }
 .loading-state .opening-brand img { width:145px }
 .mast-footer img { width:132px }
-.link-group strong { display:block; color:var(--subtle); padding:8px 10px 4px; font-size:11px; text-transform:uppercase; letter-spacing:.09em }
-.link-group + .link-group { border-top:1px solid var(--line); margin-top:4px }
-#workspace-links .link-group a { padding:8px 10px }
+.mast-menu { display:none }
+.mast-footer .motion { border:0; background:none; padding:0; font-size:13px; color:inherit }
+.mast-footer .motion:hover { color:var(--wine); text-decoration:underline }
+@media(prefers-reduced-motion:reduce) { .mast-footer .motion { display:none } }
 @media(min-width:1061px) {
   .masthead { gap:clamp(30px,4vw,72px) }
   .mast-brand { font-size:19px; gap:8px }
@@ -170,6 +148,7 @@ onUnmounted(()=>{
   .mast-dates button { border:0; padding:8px }
 }
 @media(max-width:1060px) {
+  .mast-menu { display:flex }
   #workspace-links .menu-brand { display:flex; justify-content:center; padding:6px 0 12px; border-bottom:1px solid var(--line) }
 }
 @media(max-width:540px) {

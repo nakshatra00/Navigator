@@ -40,8 +40,8 @@ CREATE TEMP VIEW data_issues AS
   NULL source_id,NULL source_row,'open' status FROM amfi.ter_link l JOIN amfi.ter_scheme t ON t.id=l.ter_scheme_id WHERE l.scheme_id IS NULL
  UNION ALL SELECT 8000000000+k.ter_scheme_id,'ter_and_nav_gap_differ',t.name,'Direct minus Regular return in NAVs is '||round(k.nav_gap,2)||' a year; the TER gap is '||round(k.ter_gap,2)||' over '||k.days||' days ('||t.first_day||' to '||t.last_day||')',
   NULL,NULL,'open' FROM amfi.ter_check k JOIN amfi.ter_scheme t ON t.id=k.ter_scheme_id WHERE k.verdict='differs'
- UNION ALL SELECT 7000000000+r.source_id*1000000+r.source_row,'nav_revised_by_amfi',CAST(r.amfi_code AS TEXT),r.day||': earlier value '||r.value/100000000.0||' was later replaced',r.source_id,r.source_row,'open' FROM amfi.nav_revision r
- UNION ALL SELECT 6000000000+c.source_id*1000000+c.source_row,'ter_published_twice',t.name,c.day||' '||c.plan||': another value, '||c.total/100000000.0||', was also published',c.source_id,c.source_row,'open' FROM amfi.ter_conflict c JOIN amfi.ter_scheme t ON t.id=c.ter_scheme_id
+ UNION ALL SELECT 7000000000+r.source_id*1000000+r.source_row,'nav_revised_by_amfi',coalesce((SELECT s.name FROM amfi.series s WHERE s.amfi_code=r.amfi_code)||' ('||r.amfi_code||')',CAST(r.amfi_code AS TEXT)),r.day||': earlier value '||(r.value/100000000.0)||' was later replaced',r.source_id,r.source_row,'open' FROM amfi.nav_revision r
+ UNION ALL SELECT 6000000000+c.source_id*1000000+c.source_row,'ter_published_twice',t.name,c.day||' '||c.plan||': another value, '||(c.total/100000000.0)||', was also published',c.source_id,c.source_row,'open' FROM amfi.ter_conflict c JOIN amfi.ter_scheme t ON t.id=c.ter_scheme_id
  UNION ALL SELECT 5000000000+j.source_id*1000000+j.source_row,'ter_row_unusable',j.reason,j.raw,j.source_id,j.source_row,'open' FROM amfi.ter_reject j
  UNION ALL SELECT j.source_id*1000000+j.source_row,'nav_row_unusable',j.reason,j.raw,j.source_id,j.source_row,'open' FROM amfi.nav_reject j;
 CREATE TEMP TRIGGER representative_set INSTEAD OF UPDATE OF representative ON nav_series BEGIN

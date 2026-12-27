@@ -126,6 +126,7 @@ def bootstrap(conn):
 
 FUND_FIELDS = '''f.id,f.name,f.identity_basis,a.name amc,a.id amc_id,
  (SELECT COUNT(*) FROM nav_series s JOIN plans p ON p.id=s.plan_id WHERE p.fund_id=f.id) series_count,
+ (SELECT s.amfi_code FROM nav_series s JOIN plans p ON p.id=s.plan_id WHERE p.fund_id=f.id AND s.representative=1 LIMIT 1) amfi_code,
  (SELECT n.raw_value FROM nav_observations n JOIN nav_series s ON s.id=n.series_id JOIN plans p ON p.id=s.plan_id
   WHERE p.fund_id=f.id AND s.representative=1 AND n.valuation_date<=:as_of ORDER BY n.valuation_date DESC LIMIT 1) latest_nav,
  (SELECT n.valuation_date FROM nav_observations n JOIN nav_series s ON s.id=n.series_id JOIN plans p ON p.id=s.plan_id

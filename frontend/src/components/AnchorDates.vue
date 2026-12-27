@@ -1,9 +1,8 @@
 <script setup>
-import Icon from '../components/Icon.vue'
 import { computed, onMounted, ref } from 'vue'
 import { api, formatDate } from '../api.js'
 import { PRESETS, loadSelection, saveSelection } from '../anchorSelection.js'
-const emit=defineEmits(['navigate','notify'])
+const emit=defineEmits(['notify'])
 const names={FYTD:'Financial year to date',QTD:'Quarter to date','1D':'1 trading-day change','1W':'1 week','2W':'2 weeks','1M':'1 month','2M':'2 months','3M':'3 months','6M':'6 months','1Y':'1 year','3Y':'3 years','5Y':'5 years'}
 const selection=ref(loadSelection()), anchors=ref([]),showArchived=ref(false),error=ref(''),busy=ref(false)
 const editing=ref(null),form=ref({name:'',anchor_date:''})
@@ -36,15 +35,15 @@ async function archive(anchor){
 onMounted(load)
 </script>
 <template>
-  <div class="page-heading"><div><h1>Anchor dates</h1></div><button class="sheet-primary" @click="emit('navigate','returns')">View returns<Icon class="next-icon" name="arrow" :size="16" /></button></div>
   <div v-if="error" class="sheet-error" role="alert">{{ error }}</div>
-  <section class="anchor-page">
-    <div class="anchor-section-head"><div><h2>Standard periods</h2><p>These dates move with the comparison end date.</p></div><span>{{ count }} selected</span></div>
+  <section class="anchor-panel">
+    <div class="anchor-section-head"><div><h3>Standard periods</h3><p>These move with the As of date.</p></div><span>{{ count }} selected</span></div>
     <div class="anchor-card-grid"><label v-for="p in PRESETS" :key="p" class="anchor-card" :class="{selected:selection.presets.includes(p)}"><input type="checkbox" :checked="selection.presets.includes(p)" @change="togglePreset(p)" /><span><strong>{{ p }}</strong><small>{{ names[p] }}</small></span></label></div>
-    <div class="anchor-section-head fixed-head"><div><h2>Fixed dates</h2><p>Save dates for launches, reviews or any other comparison.</p></div><label class="anchor-archived"><input v-model="showArchived" type="checkbox" /> Show archived</label></div>
+    <div class="anchor-section-head fixed-head"><div><h3>Your own dates</h3><p>Save dates for launches, reviews or any other comparison.</p></div><label class="anchor-archived"><input v-model="showArchived" type="checkbox" /> Show archived</label></div>
     <form class="anchor-form" @submit.prevent="submit"><label>Name<input v-model="form.name" maxlength="80" placeholder="e.g. Fund launch" required /></label><label>Anchor date<input v-model="form.anchor_date" type="date" required /></label><button class="sheet-primary" :disabled="busy">{{ editing?'Save changes':'Add date' }}</button><button v-if="editing" type="button" class="sheet-save" @click="clear">Cancel</button></form>
     <div v-if="visible.length" class="fixed-list"><div v-for="anchor in visible" :key="anchor.id" class="fixed-row"><label><input type="checkbox" :disabled="!!anchor.archived" :checked="selection.saved.includes(anchor.id)&&!anchor.archived" @change="toggleSaved(anchor.id)" /><span><strong>{{ anchor.name }}</strong><small>{{ formatDate(anchor.anchor_date) }}<template v-if="anchor.archived"> · Archived</template></small></span></label><div><button v-if="!anchor.archived" class="sheet-link" @click="edit(anchor)">Edit</button><button class="sheet-link" :disabled="busy" @click="archive(anchor)">{{ anchor.archived?'Restore':'Archive' }}</button></div></div></div>
-    <p v-else class="anchor-empty">No fixed dates yet. Add one above.</p>
-    <div class="anchor-page-footer">Your named dates are saved in the database. Your selection is saved in this browser.</div>
+    <p v-else class="anchor-empty">No dates of your own yet. Add one above.</p>
+    <div class="anchor-page-footer">Everyone using the app sees your named dates. What you tick is saved only in this browser.</div>
   </section>
 </template>
+<style scoped>.anchor-panel { padding:var(--inset) } h3 { margin:0; font-size:15px; font-weight:600 }</style>

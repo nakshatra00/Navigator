@@ -627,3 +627,77 @@ th[aria-sort=ascending] .sort-header span::before, th[aria-sort=descending] .sor
 .top-layout .page-heading :is(.button.primary,.sheet-primary):not(:disabled):hover { background: #ffe4a7; }
 .top-layout .loading-state, .top-layout .loading-state h2 { color: white; }
 .top-layout main > .footnote, .top-layout main > div > .footnote { color: #ffe1df; }
+
+/* Peer sets, Fund library and Data: white cards with one-line rows, like Returns and Download NAV. */
+.top-layout .sheet-card { background: white; border-radius: 10px; padding: 16px; min-width: 0; }
+.two-pane { display: grid; grid-template-columns: 290px minmax(0,1fr); gap: 14px; align-items: start; }
+.pick-list { display: grid; gap: 2px; }
+.pick-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.pick-tools input { flex: 1; min-width: 0; }
+.pick-item { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 6px 10px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 14px; color: var(--ink); }
+.pick-item:hover { background: #f5f6f8; }
+.pick-item[aria-pressed=true] { background: var(--ivory); color: var(--wine-dark); font-weight: 600; box-shadow: inset 3px 0 var(--gold-edge); }
+.pick-item small { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--subtle); font-variant-numeric: tabular-nums; }
+.pick-item em { font-style: normal; font-weight: 400; color: var(--subtle); }
+.card-head { display: flex; align-items: flex-start; gap: 10px 16px; flex-wrap: wrap; }
+.top-layout .card-head h2 { font-size: 20px; margin: 0; overflow-wrap: anywhere; }
+.card-head h2 .pill { margin-left: 10px; vertical-align: middle; }
+.card-head p { margin: 3px 0 0; font-size: 13px; color: var(--subtle); }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.sheet-card .menu { position: relative; }
+.sheet-card .menu summary { display: flex; align-items: center; min-height: var(--control); padding: 0 12px; border: 1px solid var(--field-border); border-radius: 5px; background: white; font-size: 13px; font-weight: 600; color: #364053; list-style: none; cursor: pointer; }
+.sheet-card .menu summary::-webkit-details-marker { display: none; }
+.sheet-card .menu summary::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 9px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.sheet-card .menu summary:is(:hover,.on), .sheet-card .menu[open] summary { border-color: var(--wine); color: var(--wine); }
+.sheet-card .menu > div { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); width: 280px; max-width: calc(100vw - 48px); padding: 14px; display: grid; gap: 12px; background: white; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 34px #1f101528; }
+.sheet-card .menu > .menu-list { padding: 6px; gap: 0; }
+.pick-list .menu > div { right: auto; left: 0; }
+.menu-list button { display: grid; gap: 2px; padding: 9px 10px; border: 0; border-radius: 6px; background: none; text-align: left; font-size: 14px; color: var(--ink); }
+.menu-list button:is(:hover,:focus-visible) { background: var(--ivory); }
+.menu-list b { font-weight: 600; }
+.menu-list small { font-size: 12px; color: var(--subtle); }
+.tick { display: flex; align-items: center; gap: 9px; font-size: 14px; }
+.card-tabs { display: flex; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin: 12px 0 0; }
+.card-tabs button { border: 0; border-bottom: 3px solid transparent; background: none; padding: 9px 12px 7px; font-size: 14px; color: var(--subtle); }
+.card-tabs button[aria-pressed=true] { color: var(--wine); font-weight: 600; border-bottom-color: var(--gold-edge); }
+.card-tabs small { margin-left: 7px; font-size: 13px; font-weight: 400; color: var(--subtle); }
+.card-tabs label { display: flex; align-items: center; gap: 8px; margin: 0 0 6px auto; font-size: 13px; color: var(--subtle); }
+.page-tabs { display: flex; border-bottom: 1px solid #ffffff38; margin: -4px 0 16px; overflow-x: auto; }
+.page-tabs a { flex: none; border-bottom: 3px solid transparent; padding: 9px 14px 8px; font-size: 15px; color: #ffe1df; }
+.page-tabs a:hover { color: white; }
+.page-tabs a[aria-current] { color: white; font-weight: 600; border-bottom-color: var(--gold); }
+.page-tabs a:focus-visible { outline-color: var(--gold); outline-offset: -2px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.filters input[type=search] { flex: 1 1 280px; max-width: 520px; }
+.filters select { width: 230px; }
+.filters .count { font-size: 13px; color: var(--subtle); }
+.grid-scroll { overflow-x: auto; container-type: inline-size; transition: opacity .15s; }
+.grid-scroll.busy { opacity: .5; }
+.grid { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.top-layout .grid :is(td,th) { height: 38px; padding: 0 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid #eef0f2; font-size: 14px; color: var(--ink); background: none; }
+.top-layout .grid th { font-size: 13px; font-weight: 600; color: var(--subtle); border-color: var(--line); }
+.top-layout .grid .n { text-align: right; }
+.top-layout .grid .soft { color: var(--subtle); }
+/* The fund's name already has its house, and pointing at the name shows both. */
+@container (max-width: 1240px) { .grid .house { display: none; } .grid .name { max-width: 340px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; } }
+@container (max-width: 1000px) { .grid .kind { display: none; } .top-layout .grid :is(td,th) { padding-inline: 8px; } }
+.top-layout .grid .late { color: #994109; }
+.top-layout .grid .wrap { white-space: normal; padding-block: 9px; line-height: 1.45; }
+.grid small { font-size: 12px; font-weight: 400; color: var(--subtle); }
+.grid tbody tr:hover { background: #fafafb; }
+.grid tr.mine { background: #fff7e6; }
+.grid tr.mine .name { font-weight: 600; }
+.grid tr.selected { background: var(--ivory); }
+.grid .name { border: 0; background: none; padding: 4px 0; text-align: left; font-size: 14px; color: var(--ink); }
+.grid .name:hover { color: var(--wine); text-decoration: underline; text-underline-offset: 3px; }
+.row-action { border: 0; background: none; padding: 4px 6px; font-size: 13px; color: var(--subtle); }
+.row-action:is(:hover,:focus-visible) { color: var(--wine); text-decoration: underline; text-underline-offset: 3px; }
+.line-note { margin: 12px 0 0; font-size: 13px; color: var(--subtle); }
+.top-layout .nothing { padding: 40px 12px; text-align: center; font-size: 14px; color: var(--subtle); }
+@media (max-width: 960px) {
+  .two-pane { grid-template-columns: minmax(0,1fr); }
+  .pick-list { max-height: 300px; overflow: auto; }
+  .card-actions { margin-left: 0; }
+  .card-actions .menu > div { right: auto; left: 0; }
+  .filters select { flex: 1 1 200px; }
+}

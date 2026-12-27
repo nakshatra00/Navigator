@@ -368,4 +368,5 @@ aside input { flex:none; margin:0 }
   .graph-body { min-height:300px }
 }
 @media(max-width:600px) { .periods { flex-wrap:wrap } .tabs { flex-basis:100% } .graph { padding-left:4px } }
+@media(max-width:1500px) { .own > div:first-child { flex-basis:100% } }
 </style>

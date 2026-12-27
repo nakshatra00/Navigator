@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, formatDate, queryString } from '../api.js'
 import { PRESETS, loadSelection, saveSelection, savedKey, anchorLabel } from '../anchorSelection.js'
 import TableExport from './TableExport.vue'
+import AnchorDates from './AnchorDates.vue'
 import Icon from './Icon.vue'
 import { code as amfi, day, fileName, nav, percent, points, saveExcel } from '../xlsx.js'
 import Modal from './Modal.vue'
@@ -11,8 +12,8 @@ import { ANNUALISED, overOneYear } from '../returnAudit.js'
 import { sortFunds } from '../sorting.js'
 import { useMenus } from '../menus.js'
 
-const props=defineProps({peerId:Number,bootstrap:Object})
-const emit=defineEmits(['notify','managePeer','openFund'])
+const props=defineProps({peerId:Number,bootstrap:Object,chooseDates:Boolean})
+const emit=defineEmits(['notify','managePeer','openFund','datesOpened'])
 const today=props.bootstrap.today, latest=()=>props.bootstrap.latest_nav_date||props.bootstrap.settings.end
 const endDate=ref(latest()),membershipMode=ref('today'),membershipDate=ref(today)
 const selection=ref(loadSelection()),savedAnchors=ref([]),customDate=ref('')
@@ -242,6 +243,14 @@ onMounted(async()=>{
   try{savedAnchors.value=await api('/anchor-dates');loadSnapshots();await run()}catch(e){error.value=e.message}
 })
 onUnmounted(()=>clearTimeout(timer))
+// The old Anchor dates page. An old link to it opens this too.
+const choosingDates=ref(false)
+watch(()=>props.chooseDates,wanted=>{if(wanted){choosingDates.value=true;emit('datesOpened')}},{immediate:true})
+async function datesChosen(){
+  choosingDates.value=false;selection.value=loadSelection()
+  try{savedAnchors.value=await api('/anchor-dates')}catch(e){error.value=e.message}
+  changed()
+}
 </script>
 
 <template>
@@ -272,7 +281,7 @@ onUnmounted(()=>clearTimeout(timer))
         <details v-if="!selectedSnapshot" class="menu date-menu"><summary>+ Date</summary><div>
           <label class="stack">Returns since<input v-model="customDate" type="date" :max="endDate" @change="changed('CUSTOM')" /></label>
           <fieldset v-if="savedAnchors.length"><legend>Saved dates</legend><label v-for="a in savedAnchors" :key="a.id"><input type="checkbox" :checked="selection.saved.includes(a.id)" @change="toggleSaved(a.id)" />{{ a.name }}<small>{{ formatDate(a.anchor_date) }}</small></label></fieldset>
-          <a href="#anchors">Choose periods and saved dates</a>
+          <button type="button" class="link" @click="closeMenus();choosingDates=true">Choose periods and saved dates</button>
         </div></details>
       </div>
       <section v-if="viewMode==='single'&&ownFund&&ownPeriod" class="own" aria-label="Your fund">
@@ -304,6 +313,7 @@ onUnmounted(()=>clearTimeout(timer))
       <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Click any number to see its NAV dates and working, or a fund to see its profile. Ranks use annualised returns.</p><p v-if="visibleAnchors.some(a=>a.anchor.key==='1D')">1D compares each fund’s last two published NAVs. A small day count marks NAVs that are more than one day apart.</p><p>NAV and TER dates are the latest saved on or before the chosen date. A fund is marked when they are more than 7 days old.</p><p>Net period return is NAV change. </p><p v-if="!historical"><b>Annualised return.</b> {{ ANNUALISED }}</p><p>Estimated gross annualised return adds the calendar-weighted average TER; gross period return adds TER × days ÷ 365. Missing TER stays unavailable. Hover over a cell for the actual NAV dates and data warnings.</p><p>Q1–Q3 use ranked cutoff positions rounded to the nearest rank, with halves rounded up. Q4 is the lowest eligible return. Gaps are fund return minus cutoff in percentage points. Ties share a rank. At least two funds are required for cutoff values.</p><p v-if="historical">Earlier snapshots preserve their original annualisation and quartile methods. Q4 and other values not stored in those snapshots remain unavailable; period returns may be derived from their stored NAVs and TER.</p></details>
       <Modal v-if="inspect" :title="inspect.fund.fund_name" :subtitle="`${inspect.col.group.label} · ${anchorLabel(inspect.col.anchor.key)}`" @close="inspection=null"><div class="comparison-detail"><p><b>Displayed:</b> {{ value(cellValue(inspect.fund,inspect.col),inspect.col.group.key) }}{{ isGap(inspect.col.group.key)?' pp':'' }}</p><p><b>Requested period:</b> {{ formatDate(inspect.col.anchor.anchor_date) }} → {{ formatDate(result.end_date) }}</p><p><b>Actual NAVs:</b> {{ formatDate(inspect.period?.start_nav?.valuation_date) }} ({{ inspect.period?.start_nav?.raw_value??'—' }}) → {{ formatDate(inspect.period?.end_nav?.valuation_date) }} ({{ inspect.period?.end_nav?.raw_value??'—' }}) · {{ elapsed(inspect.period)??'—' }} days</p><template v-if="inspect.period?.period_return_pct!=null"><p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ fmtPct(inspect.period.period_return_pct) }}</p><p v-if="explained"><b>Net annualised:</b> <template v-if="compounded(inspect.col.anchor)">((end NAV ÷ start NAV) ^ (365 ÷ {{ elapsed(inspect.period) }} days) − 1) × 100</template><template v-else>{{ fmtPct(inspect.period.period_return_pct) }} × 365 ÷ {{ elapsed(inspect.period) }} days</template> = {{ fmtPct(inspect.period.annualised_return_pct) }}</p></template><p v-if="inspect.period?.average_ter_pct!=null"><b>Calendar-weighted TER:</b> {{ fmtPct(inspect.period.average_ter_pct) }} · last used disclosure {{ formatDate(inspect.period.ter_coverage?.last_disclosure_date) }}</p><p v-if="explained&&inspect.period?.estimated_gross_return_pct!=null"><b>Estimated gross annualised:</b> {{ fmtPct(inspect.period.annualised_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} = {{ fmtPct(inspect.period.estimated_gross_return_pct) }}</p><p v-if="explained&&inspect.period?.estimated_gross_period_return_pct!=null"><b>Estimated gross period:</b> {{ fmtPct(inspect.period.period_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} × {{ elapsed(inspect.period) }} ÷ 365 = {{ fmtPct(inspect.period.estimated_gross_period_return_pct) }}</p><p v-if="gapExplanation(inspect.period,inspect.col)"><b>Quartile gap:</b> {{ gapExplanation(inspect.period,inspect.col) }}</p><p v-for="warning in [inspect.period?.unavailable_reason,inspect.period?.ter_unavailable_reason,...(inspect.period?.ter_coverage?.warnings||[])].filter(Boolean)" :key="warning" class="detail-warning">{{ warning }}</p><p v-if="historical" class="detail-warning">This snapshot uses an earlier calculation method; displayed values are the stored results.</p><p class="detail-note">Values are rounded for display. Select a different cell to inspect another fund or period.</p></div></Modal>
     </template>
+    <Modal v-if="choosingDates" title="Periods and saved dates" subtitle="Tick what you want as tabs on Returns." wide @close="datesChosen"><AnchorDates @notify="emit('notify',$event)" /></Modal>
   </section>
 </template>
 <style scoped src="./returns.css"></style>

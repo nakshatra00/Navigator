@@ -13,7 +13,7 @@ title Update NAVigator
 set "SERVER=${origin}"
 set "CURL=%SystemRoot%\System32\curl.exe"
 set "DIR=%TEMP%\navigator-%RANDOM%%RANDOM%"
-if not exist "%CURL%" echo Not updated: this PC has no curl. Use the links and the upload box on the Data Update page.& goto end
+if not exist "%CURL%" echo Not updated: this PC has no curl. Use the links and the upload box on the Data page.& goto end
 mkdir "%DIR%" || goto end
 rem AMFI may be behind the office proxy; the server is not.
 set "PROXY="
