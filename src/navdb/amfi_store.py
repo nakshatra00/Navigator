@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 
 from .amfi_link import relink
-from .amfi_load import load_files, load_master, open_store
+from .amfi_load import load_files, load_master, load_names, open_store
 from .collect import NAV_BASE, TER_BASE, fetch, history_url, months, online, ter_url
 from .manual_update import Busy, india_today
 
@@ -79,7 +79,9 @@ def build(root, log=print):
             masters = sorted(find(MASTER_FILES), key=lambda p: p.stat().st_mtime)
             for path in masters: load_master(conn, root, path, MASTER_URL)
             result = load_files(conn, root, [('nav', p, '') for p in find(NAV_FILES)] + [('ter', p, '') for p in find(TER_FILES)], workers(), log)
-            if result['files'] or masters: result['links'] = relink(conn)
+            names = root / 'saved-work/fund-names.csv.gz'
+            renamed = names.exists() and load_names(conn, names)
+            if result['files'] or masters or renamed: result['links'] = relink(conn)
             return {**result, 'check': check(conn)}
         finally: conn.close()
 

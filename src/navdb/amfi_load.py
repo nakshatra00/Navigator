@@ -7,6 +7,7 @@ most recently retrieved value is used and the earlier one kept in nav_revision.
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import re
 import sqlite3
@@ -123,6 +124,29 @@ def digest(path):
     return h.hexdigest()
 
 
+def add_labels(conn, rows):
+    conn.executemany('''INSERT INTO series_label VALUES(?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT DO UPDATE SET first_seen=min(first_seen,excluded.first_seen),last_seen=max(last_seen,excluded.last_seen)''', rows)
+
+
+def load_names(conn, path):
+    """Names AMFI published until November 2026. Its files since then leave Direct, Regular and the option out of closed funds' names."""
+    held = lambda: set(map(tuple, conn.execute('SELECT * FROM series_label')))
+    before = held()
+    with gzip.open(path, 'rt', encoding='utf8', newline='') as stream:
+        rows = csv.reader(stream); next(rows)
+        rows = [(int(r[0]), *r[1:]) for r in rows]
+    until = {}
+    for r in rows: until[r[0]] = max(until.get(r[0], ''), r[-1])
+    known = {r[0] for r in before}
+    # for the days the saved names cover, they replace the shortened ones
+    conn.executemany('DELETE FROM series_label WHERE amfi_code=? AND last_seen<=?', until.items())
+    conn.executemany('UPDATE series_label SET first_seen=max(first_seen,?) WHERE amfi_code=?', ((day, code) for code, day in until.items()))
+    add_labels(conn, (r for r in rows if r[0] in known))
+    conn.commit()
+    return held() != before
+
+
 def load_files(conn, root, files, workers=10, log=print):
     """files: (kind, path, url). Oldest retrieval first, so that later values win."""
     files = sorted(files, key=lambda f: Path(f[1]).stat().st_mtime)
@@ -151,9 +175,7 @@ def load_files(conn, root, files, workers=10, log=print):
             if kind == 'nav':
                 conn.executemany('INSERT INTO nav_stage VALUES(?,?,?,?,?)',
                     ((c, text(d), v, src, l) for c, d, v, l in zip(out['codes'], out['days'], out['values'], out['lines'])))
-                conn.executemany('''INSERT INTO series_label VALUES(?,?,?,?,?,?,?,?,?,?)
-                    ON CONFLICT DO UPDATE SET first_seen=min(first_seen,excluded.first_seen),last_seen=max(last_seen,excluded.last_seen)''',
-                    ((*k, *v) for k, v in out['labels'].items()))
+                add_labels(conn, ((*k, *v) for k, v in out['labels'].items()))
                 kept = len(out['codes'])
                 conn.executemany('INSERT OR IGNORE INTO nav_reject VALUES(?,?,?,?)', ((src, *r) for r in out['rejects']))
                 totals['nav_rows'] += kept

@@ -1,7 +1,11 @@
+import csv
+import gzip
 import os
 import tempfile
 import unittest
 import zipfile
+from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 from unittest import mock
@@ -200,6 +204,16 @@ class Store(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in raw.glob('nav_*')), ['nav_2023-10-01_2023-12-29.txt.gz', 'nav_2023-12-30_2024-02-09.txt.gz'])
         next(raw.glob('scheme_master_*')).unlink()
         self.assertEqual(amfi_store.build(root, log=lambda m: None)['check']['nav_rows'], 160)
+
+    def test_saved_names_restore_the_plans_amfi_has_dropped(self):
+        root = self.root / 'names'; raw = root / 'data/raw/amfi_full'; raw.mkdir(parents=True); (root / 'saved-work').mkdir()
+        (raw / 'navall.txt').write_text(HEAD + ''.join(f'{c};Closed Term Plan;;;INF00000000{c};;10;{iso(d)}\n' for c in (1, 2) for d in range(5)), encoding='utf8')
+        amc, category, days = 'Alpha Mutual Fund', 'Open Ended Schemes ( Debt Scheme - Short Duration Fund )', (date(2024, 1, 1).isoformat(), date(2024, 1, 5).isoformat())
+        with gzip.open(root / 'saved-work/fund-names.csv.gz', 'wt', encoding='utf8', newline='') as f:
+            csv.writer(f).writerows([['header'], *([c, f'Closed Term Plan - {plan} Plan - Growth', '', '', f'INF00000000{c}', '', amc, category, *days] for c, plan in ((1, 'Regular'), (2, 'Direct')))])
+        amfi_store.build(root, log=lambda m: None)
+        with closing(open_store(root / 'data/amfi.sqlite')) as c:
+            self.assertEqual([tuple(r) for r in c.execute('SELECT amfi_code,plan,option FROM series ORDER BY 1')], [(1, 'REGULAR', 'GROWTH'), (2, 'DIRECT', 'GROWTH')])
 
     def test_side_plans_never_become_the_main_growth_code(self):
         side = HEAD + ''.join(f'{c};{n};{p};Growth;;;{v + d};{iso(d)}\n' for d in range(120) for c, n, p, v in (

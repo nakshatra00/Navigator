@@ -20,7 +20,9 @@ This needs only Python 3.11 or newer. Nothing else is installed.
 python download_database.py
 ```
 
-It downloads every NAV file since April 2006, every TER file since January 2018 and the scheme list, then builds `data\amfi.sqlite`. Expect it to take about an hour, and allow 5 GB of free space. If the internet drops or AMFI refuses a file, run the same command again: it continues from where it stopped. It has finished when it prints **The database is ready.**
+It downloads every NAV file since April 2006, every TER file since January 2018 and the scheme list, then builds `data\amfi.sqlite`. Expect it to take a little over an hour. The result uses about 2.4 GB; allow 5 GB of free space. If the internet drops or AMFI refuses a file, run the same command again: it continues from where it stopped. It has finished when it prints **The database is ready.**
+
+AMFI's files now leave Direct, Regular and the option out of many older funds' names. The earlier full names are kept with the code in `saved-work\fund-names.csv.gz` and are used automatically. If you built the database before that file existed, run `git pull` and then `python download_database.py` once more. It keeps the files it has already downloaded.
 
 ## 3. Start NAVigator
 
