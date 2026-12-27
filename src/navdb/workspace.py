@@ -18,6 +18,7 @@ from .core import audit, now
 from .parsers import taxonomy as parse_category
 
 VERSION = 100
+COUNTED = 2                                    # raise when overview() changes, so that saved counts are made again
 SAVED = ('peer_set_memberships', 'fund_classifications', 'growth_choice', 'legacy_fund')
 PARTS = {1: ('Base TER (%)', 'Additional expense as per Regulation 52(6A)(b) (%)', 'Additional expense as per Regulation 52(6A)(c) (%)', 'GST (%)', 'Total TER (%)'),
          2: ('Base Expense Ratio (BER) (%)', 'Brokerage cost (%)', 'Transaction Cost incurred for the purpose of execution of trade (%)', 'Statutory Levies (including GST) (%)', 'Total TER (%)')}
@@ -56,9 +57,10 @@ def connect(root: Path = core.DEFAULT_ROOT):
             with guard: create(conn, root)
         script(conn, 'workspace_views.sql')
         conn.commit()
-        if seen(conn) != linked[0]:
+        stamp = f'{linked[0]} {COUNTED}'
+        if seen(conn) != stamp:
             with guard:
-                if seen(conn) != linked[0]: refresh(conn, linked[0])
+                if seen(conn) != stamp: refresh(conn, stamp)
         return conn
     except BaseException:
         conn.close()
@@ -162,15 +164,24 @@ def official(conn):
     conn.executemany('INSERT INTO fund_classifications(fund_id,subcategory_id,observed_date,amfi_code) VALUES(?,?,?,0)', rows)
 
 
+def complete_day(counts):
+    """The last day nearly every fund has a value for. On weekends and holidays only a few funds publish, and the newest days fill up late."""
+    return max(day for day, n in counts if n >= .9 * max(x[1] for x in counts))
+
+
 def overview(conn):
     one = lambda sql, *p: conn.execute(sql, p).fetchone()[0]
     latest = one("SELECT max(last_nav) FROM amfi.series WHERE plan='DIRECT'")
     first = (date.fromisoformat(latest) - timedelta(days=30)).isoformat()
     issues = [dict(r) for r in conn.execute('SELECT kind,COUNT(*) count FROM data_issues GROUP BY kind ORDER BY count DESC')]
     disclosures, funds, last_ter = conn.execute('SELECT count(*),count(DISTINCT plan_id),max(observation_date) FROM expense_disclosures WHERE plan_id IN(SELECT id FROM funds)').fetchone()
-    return {'latest_nav_date': latest, 'latest_ter_date': last_ter, 'publication_range': {'start': first, 'end': latest}, 'issue_counts': issues,
-            'publications': [dict(r) for r in conn.execute('''SELECT n.day date,count(*) count FROM amfi.series s CROSS JOIN amfi.nav n ON n.amfi_code=s.amfi_code
-                AND n.day BETWEEN ? AND ? WHERE s.plan='DIRECT' AND s.last_nav>=? GROUP BY 1 ORDER BY 1''', (first, latest, first))],
+    published = [dict(r) for r in conn.execute('''SELECT n.day date,count(*) count FROM amfi.series s CROSS JOIN amfi.nav n ON n.amfi_code=s.amfi_code
+                AND n.day BETWEEN ? AND ? WHERE s.plan='DIRECT' AND s.last_nav>=? GROUP BY 1 ORDER BY 1''', (first, latest, first))]
+    rates = [tuple(r) for r in conn.execute('SELECT observation_date,count(DISTINCT plan_id) FROM expense_disclosures WHERE observation_date>=? AND plan_id IN(SELECT id FROM funds) GROUP BY 1',
+        ((date.fromisoformat(last_ter) - timedelta(days=30)).isoformat(),))] if last_ter else []
+    return {'latest_nav_date': complete_day([(p['date'], p['count']) for p in published]), 'latest_ter_date': complete_day(rates) if rates else None,
+            'newest_nav_date': latest, 'newest_ter_date': last_ter, 'publication_range': {'start': first, 'end': latest}, 'issue_counts': issues,
+            'publications': published,
             'stats': {'funds': one('SELECT count(*) FROM funds'), 'nav_series': one('SELECT count(*) FROM nav_series'),
                       'nav_observations': one("SELECT sum(nav_count) FROM amfi.series WHERE plan='DIRECT'"),
                       'expense_disclosures': disclosures, 'funds_with_expenses': funds, 'open_issues': sum(r['count'] for r in issues)}}

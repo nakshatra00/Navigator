@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from datetime import date
@@ -42,8 +43,8 @@ class OfficeTests(unittest.IsolatedAsyncioTestCase):
         self.ter = workbook.read_bytes()
 
     async def upload(self, source, data):
-        response = await self.client.post('/api/updates/upload/'+source, content=data,
-                                          headers={'content-type':'application/octet-stream'})
+        response = await self.client.post('/api/updates/upload', content=data,
+                                          headers={'content-type':'application/octet-stream', 'x-files':json.dumps([[source, len(data)]])})
         self.assertEqual(response.status_code, 200)
         return response.json()
 
@@ -75,8 +76,10 @@ HSBC Mutual Fund
         self.assertEqual((await self.upload('nav', bad))['failed'], ['nav'])
 
     async def test_invalid_uploads_and_lock(self):
-        for kind, data in [('nav', self.ter), ('ter', NAV), ('nav', NAV.replace(b'2026', b'2099'))]:
-            self.assertEqual((await self.upload(kind, data))['failed'], [kind])
+        self.assertEqual((await self.upload('nav', NAV.replace(b'2026', b'2099')))['failed'], ['nav'])
+        for files, data in ([['x', 3]], b'abc'), ([['x', 0]], b''), ([['x', 9]], b'abc'), ([['x', 65 * 1024**2]], b'abc'), ([], b''):
+            response = await self.client.post('/api/updates/upload', content=data, headers={'content-type':'application/octet-stream', 'x-files':json.dumps(files)})
+            self.assertEqual(response.status_code, 400)
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM source_documents').fetchone()[0], 0)
         with update_lock(self.root, 'busy'):
             response = await self.client.post('/api/updates/run/all', json={})

@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse, unquote, quote
 
+from .amfi_store import links
 from .core import DEFAULT_ROOT, audit
 from .returns import months_before
 from .workspace import components, connect, summary
@@ -101,7 +102,8 @@ def bootstrap(conn):
         known = summary(conn)
         stats = known['stats'] | {'peer_sets': conn.execute('SELECT COUNT(*) FROM peer_sets WHERE archived=0').fetchone()[0]}
         return {'settings': dict(conn.execute('SELECT key,value FROM settings')), 'today': today(), 'stats': stats,
-                **{k: known[k] for k in ('latest_nav_date', 'latest_ter_date', 'publication_range', 'publications', 'issue_counts')},
+                'downloads': links(known['latest_nav_date'], known['latest_ter_date'] or known['latest_nav_date']),
+                **{k: known[k] for k in ('latest_nav_date', 'latest_ter_date', 'newest_nav_date', 'newest_ter_date', 'publication_range', 'publications', 'issue_counts')},
                 'nav_export_start': nav_export_start(known['latest_nav_date']),
                 'amcs': rows(conn, 'SELECT id,name FROM amcs ORDER BY name'), **taxonomy(conn)}
     stats = {table: conn.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]

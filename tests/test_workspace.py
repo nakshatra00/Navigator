@@ -12,7 +12,7 @@ from navdb.amfi_link import relink
 from navdb.amfi_load import open_store
 from navdb.api import create_app
 from navdb.transfer import export
-from test_amfi_store import CODE, HEAD, Store, iso
+from test_amfi_store import CODE, HEAD, Store, iso, workbook
 
 
 class Workspace(Store):
@@ -169,13 +169,26 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
 
     async def test_upload_and_download_reach_the_new_database(self):
         text = HEAD + ''.join(f'{c};Alpha Short Term Fund;Direct Plan;Growth;;;200;{iso(125)}\n' for c in (2,))
-        async def upload(data):
-            return (await self.client.post('/api/updates/upload/nav', content=data, headers={'content-type': 'application/octet-stream'})).json()
+        async def upload(*files):
+            return (await self.client.post('/api/updates/upload', content=b''.join(files), headers={'content-type': 'application/octet-stream',
+                'x-files': json.dumps([[f'file {i}', len(f)] for i, f in enumerate(files)])})).json()
         r = await upload(text.encode())
         self.assertEqual((r['errors'], r['summary']['nav']['added'], r['status']), ([], 1, 'finished'))
-        self.assertEqual((await self.get('/api/bootstrap'))['latest_nav_date'], '2024-05-05')
+        b = await self.get('/api/bootstrap')           # one code of four has 5 May, so the data is complete only to 29 April
+        self.assertEqual((b['latest_nav_date'], b['newest_nav_date']), ('2024-04-29', '2024-05-05'))
+        self.assertEqual({d['kind'] for d in b['downloads']}, {'nav', 'ter', 'master'})
+        self.assertTrue(all(d['page'].startswith('https://www.amfiindia.com/') and d['page'] != d['url'] for d in b['downloads']))
         self.assertEqual((await upload(text.encode()))['summary']['nav']['added'], 0)
-        self.assertEqual((await upload(b'not a report'))['failed'], ['nav'])
+        self.assertIn('not an original AMFI', (await upload(text.encode(), b'not a report'))['error'])
+        workbook(self.root / 'ter.xlsx', self.base.rows('Alpha Short Term Fund', CODE, range(121, 126)))
+        listed = b'AMC,Code,Scheme Name,Type,Category,NAV Name,Min,Launch,Closure,ISIN\nAlpha,2,Alpha Short Term Fund,Open Ended,Debt,Alpha Short Term Fund,0,01-Jan-2024,,\n'
+        r = await upload(text.replace('200', '202').replace(iso(125), iso(124)).encode(), (self.root / 'ter.xlsx').read_bytes(), listed)
+        self.assertEqual((r['errors'], r['summary']['nav']['added'], r['summary']['ter']['added'], r['master'], r['start'], r['end']), ([], 1, 10, 1, '2024-05-01', '2024-05-05'))
+        self.assertEqual((await upload(listed))['errors'], [])
+        future = text.replace(iso(125), '01-Jan-2099').encode()
+        r = await upload(text.replace('200', '203').encode(), future)          # one bad file: nothing is loaded
+        self.assertEqual((r['status'], r['summary']), ('partial', {}))
+        with closing(workspace.connect(self.root)) as c: self.assertEqual(c.execute("SELECT value FROM amfi.nav WHERE amfi_code=2 AND day='2024-05-05'").fetchone()[0], 200 * 10**8)
         def fetch(url, path):
             if path.suffix == '.xlsx': raise RuntimeError('offline')
             path.parent.mkdir(parents=True, exist_ok=True)

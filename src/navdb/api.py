@@ -62,13 +62,13 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 8765):
                 return JSONResponse({'error':'Cross-origin writes are not allowed.'},status_code=403)
             if not secrets.compare_digest(request.headers.get('x-navdb-token',''),app.state.token):
                 return JSONResponse({'error':'The local connection needs to be refreshed.','code':'TOKEN_RENEWAL_REQUIRED'},status_code=403)
-            upload = request.url.path in ('/api/updates/upload/nav','/api/updates/upload/ter')
+            upload = request.url.path=='/api/updates/upload'
             expected = 'application/octet-stream' if upload else 'application/json'
             if request.headers.get('content-type','').split(';')[0]!=expected:
                 return JSONResponse({'error':f'Expected {expected}.'},status_code=415)
             try: length=int(request.headers.get('content-length','0'))
             except ValueError: return JSONResponse({'error':'Invalid body length.'},status_code=400)
-            if length>(32*1024**2 if upload else 1_000_000) or length<0:
+            if length>(256*1024**2 if upload else 1_000_000) or length<0:
                 return JSONResponse({'error':'Request body is too large.'},status_code=413)
         response=await call_next(request)
         response.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',

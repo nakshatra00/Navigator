@@ -219,7 +219,7 @@ class Links:
         for r in conn.execute('SELECT scheme_id,norm FROM scheme_name'): self.names[r['norm']].add(r['scheme_id'])
         self.own = {sid: {normalize(s['name']), core(s['name']), core(trunk(s['name']))} for sid, s in self.schemes.items()}
         self.both = {r[0] for r in conn.execute("SELECT scheme_id FROM series WHERE option='GROWTH' AND plan IN('DIRECT','REGULAR') GROUP BY 1 HAVING count(DISTINCT plan)=2")}
-        self.link, self.cache, self.home = {}, {}, defaultdict(set)
+        self.link, self.cache, self.home, self.held = {}, {}, defaultdict(set), set()
         for r in conn.execute('SELECT scheme_id,name FROM scheme_name'): self.home[r[0]].add(house(r[1]))
         # Days each identity covers, one bit a day, so that overlaps are cheap to count.
         self.bits, start = dict.fromkeys(self.nodes, 0), date(2018, 1, 1).toordinal()
@@ -273,7 +273,42 @@ class Links:
             if nid in self.link: continue
             sid, why = self.by_name(nid, (loose(n['name']),))
             if sid and not self.clash(sid, nid) and not self.contradicted(nid, sid): self.set(nid, sid, 'exact', 'name without tenure or dates')
+        self.borrowed()
         self.carry()
+
+    def borrowed(self):
+        """A fund may take a name another live fund already uses. Its scheme code then still points to the fund it was.
+
+        The name stands when the code's own fund has a TER from elsewhere on those days: AMFI put a wrong code on the row.
+        Otherwise the code wins if the name's fund has its own TER then, or if NAVs confirm only one of the two.
+        If neither settles it, the TER is held unlinked rather than given to a fund that may be wrong.
+        """
+        codes, members = defaultdict(list), defaultdict(list)
+        for nid, (sid, *_ ) in self.link.items():
+            members[sid].append(nid)
+            if self.nodes[nid]['code']: codes[self.nodes[nid]['code']].append(nid)
+        def covered(sid, nid): return any(self.bits[o] & self.bits[nid] for o in members[sid] if o != nid)
+        found = []
+        for nids in codes.values():
+            if len({self.link[i][0] for i in nids}) < 2: continue
+            for nid in nids:
+                n, votes = self.nodes[nid], Counter()
+                for o in nids:
+                    if self.nodes[o]['first_day'] < n['first_day']: votes[self.link[o][0]] += self.nodes[o]['days']
+                if not votes: continue
+                named, (was, days) = self.link[nid][0], votes.most_common(1)[0]
+                if was == named or days < .7 * votes.total() or not self.active(was, n, 0) or covered(was, nid): continue
+                fits = {s for s in (was, named) if (self.confirmed(nid, s) or [0])[0]}
+                found.append((nid, was, named, was if covered(named, nid) or fits == {was} else named if fits == {named} else None))
+        for nid, was, named, sid in found:
+            note = f'scheme code was {self.schemes[was]["name"]}, name is {self.schemes[named]["name"]}'
+            if sid == named: continue
+            del self.link[nid]
+            if sid: self.set(nid, sid, 'exact', 'scheme code, name taken from another fund', note)
+            else: self.held.add(nid); self.why[nid] = 'held for review: ' + note
+            self.used[named] = 0
+            for o in members[named]:
+                if o in self.link and self.link[o][0] == named: self.used[named] |= self.bits[o]
 
     def carry(self):
         """Extend links along AMFI's scheme codes, then along a name whose later rows carry a code."""
@@ -285,7 +320,7 @@ class Links:
                     n = self.nodes[nid]
                     if n[key] and status == 'exact' and (key == 'code' or n['code']): votes[n[key]][sid] += n['days']
                 for nid, n in self.nodes.items():
-                    if nid in self.link or not votes.get(n[key]): continue
+                    if nid in self.link or nid in self.held or not votes.get(n[key]): continue
                     sid, days = votes[n[key]].most_common(1)[0]
                     # AMFI has published codes against the wrong scheme for weeks at a time, so a code needs
                     # a clear majority, free days, and NAVs that do not contradict it.
@@ -342,7 +377,7 @@ class Links:
         for _ in range(8):                     # chains of renames resolve from the newest back
             added, plain = 0, []
             for nid, n in sorted(self.nodes.items(), key=lambda x: x[1]['last_day'], reverse=True):
-                if nid in self.link: continue
+                if nid in self.link or nid in self.held: continue
                 options, other = {}, {}
                 for name in branded(n['name']):
                     sid, _why = self.by_name(nid, dict.fromkeys((normalize(name), core(name), loose(name))))

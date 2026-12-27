@@ -69,6 +69,25 @@ class Store(unittest.TestCase):
         self.assertEqual([tuple(r) for r in self.conn.execute('SELECT amfi_code,ter_pct,count(*) FROM v_series_ter GROUP BY 1,2')],
                          [(1, 1.0, 120), (2, .4, 120), (3, 1.0, 120), (4, .4, 120)])
 
+    def test_a_name_taken_from_another_live_fund_does_not_move_the_rate(self):
+        a, b, other = 'Alpha Short Term Fund', 'Alpha Prime Debt Fund', 'ALPH/O/D/STF/10/01/0002'
+        def links(*ter):
+            self.tearDown(); self.setUp()
+            self.add(('nav', 'a.txt', self.nav(a)), ('nav', 'b.txt', self.nav(b, start=11, ter=(1.5, .2))), ('ter', 'ter_01-2024.xlsx', [r for x in ter for r in x]))
+            relink(self.conn)
+            return [tuple(r) for r in self.conn.execute('SELECT t.code,t.name,l.scheme_id FROM ter_link l JOIN ter_scheme t ON t.id=l.ter_scheme_id ORDER BY 1,t.first_day')]
+        first, rest = range(60), range(60, 120)
+        own = self.rows(b, other, range(120), 1.5, .2)
+        # The other fund has its own TER throughout, so the code decides.
+        self.assertEqual(links(self.rows(a, CODE, first), self.rows(b, CODE, rest), own), [(CODE, a, 1), (CODE, b, 1), (other, b, 11)])
+        # AMFI put a wrong code on the row: the code's fund still has its own TER, so the name decides.
+        self.assertEqual(links(self.rows(a, CODE, range(120)), self.rows(b, CODE, rest, 1.5, .2), self.rows(b, other, first, 1.5, .2)), [(CODE, a, 1), (CODE, b, 11), (other, b, 11)])
+        # Neither has another TER: NAVs decide.
+        self.assertEqual(links(self.rows(a, CODE, first), self.rows(b, CODE, rest), self.rows(b, other, first, 1.5, .2)), [(CODE, a, 1), (CODE, b, 1), (other, b, 11)])
+        # Too few days for NAVs to tell: held, not guessed.
+        self.assertEqual(links(self.rows(a, CODE, first), self.rows(b, CODE, range(60, 65)), self.rows(b, other, first, 1.5, .2)), [(CODE, a, 1), (CODE, b, None), (other, b, 11)])
+        self.assertIn('held for review', self.one('SELECT method FROM ter_link WHERE scheme_id IS NULL')[0])
+
     def test_same_file_twice_and_revised_values(self):
         text = self.nav(days=range(3)); self.add(('nav', 'a.txt', text))
         self.assertEqual(self.add(('nav', 'b.txt', text)), {'files': 0})

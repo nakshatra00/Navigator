@@ -1,5 +1,6 @@
 """Bounded file uploads and shared update activity for office clients."""
 import json
+from urllib.parse import unquote
 from contextlib import closing
 from typing import Literal
 
@@ -7,7 +8,9 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from .workspace import connect
-from .manual_update import Busy, update
+from .manual_update import Busy, detect, update
+
+FILE_LIMIT, TOTAL_LIMIT = 64 * 1024**2, 256 * 1024**2
 
 
 def update_router(root):
@@ -16,7 +19,9 @@ def update_router(root):
     def run(kind, payload=None):
         try:
             with closing(connect(root)) as conn:
-                return update(conn, root, kind=kind, upload=payload)
+                if payload is None or getattr(conn, 'amfi', False): return update(conn, root, kind=kind, upload=payload)
+                if len(payload) != 1: raise ValueError('Upload one file at a time.')
+                return update(conn, root, kind=detect(*payload[0]), upload=payload[0][1])      # the earlier nav.sqlite
         except Busy as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -43,15 +48,27 @@ def update_router(root):
     def refresh(kind: Literal['all','nav','ter']):
         return run(kind)
 
-    @router.post('/upload/{kind}')
-    async def upload(kind: Literal['nav','ter'], request: Request):
-        data = bytearray()
+    @router.post('/upload')
+    async def upload(request: Request):
+        """The files one after another in the body; the X-Files header lists [name, size] for each."""
+        try:
+            files = [(str(name)[:200], int(size)) for name, size in json.loads(unquote(request.headers.get('x-files', '')))]
+        except (ValueError, TypeError):
+            raise ValueError('The list of files is missing.') from None
+        if not 1 <= len(files) <= 20: raise ValueError('Choose between 1 and 20 files.')
+        for name, size in files:
+            if size <= 0: raise ValueError(f'{name} is empty.')
+            if size > FILE_LIMIT: raise ValueError(f'{name} is over 64 MB.')
+        total, data = sum(size for _, size in files), bytearray()
+        if total > TOTAL_LIMIT: raise ValueError('Choose files up to 256 MB in all.')
         async for chunk in request.stream():
-            if len(data) + len(chunk) > 32 * 1024**2:
-                raise ValueError('Choose a file up to 32 MB.')
             data.extend(chunk)
-        if not data:
-            raise ValueError('The file is empty.')
-        return await run_in_threadpool(run, kind, data)
+            if len(data) > total: break
+        if len(data) != total: raise ValueError('The upload was incomplete. Try again.')
+        uploads, at = [], 0
+        for name, size in files: uploads.append((name, bytes(data[at:at + size]))); at += size
+        del data
+        for name, content in uploads: detect(name, content)
+        return await run_in_threadpool(run, 'all', uploads)
 
     return router

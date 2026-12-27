@@ -62,33 +62,58 @@ def upload_window(kind, path):
     return min(days), max(days)
 
 
-def update_store(root, raw, result, save, kind, upload, start, end):
+def detect(name, data):
+    """Which AMFI file this is, from its contents."""
+    if data[:2] == b'PK': return 'ter'
+    head = bytes(data[:300]).decode('utf8', 'replace').lstrip('\ufeff')
+    if 'Scheme Code;' in head: return 'nav'
+    if head.startswith('AMC,Code,Scheme Name'): return 'master'
+    raise ValueError(f'{name} is not an original AMFI NAV, TER or scheme list file. Nothing was loaded.')
+
+
+def save_uploads(raw, uploads):
+    """Check every file before any is loaded. Returns [(kind, path)] and the first and last day they cover."""
+    saved, days = [], []
+    for i, (name, data) in enumerate(uploads, 1):
+        kind = detect(name, data)
+        path = raw / {'nav': f'nav_history_{i}.txt', 'ter': f'ter_{i}.xlsx', 'master': f'scheme_master_{i}.csv'}[kind]
+        path.write_bytes(data)
+        if kind != 'master':
+            try: window = upload_window(kind, path)
+            except (ValueError, KeyError, zipfile.BadZipFile) as exc: raise ValueError(f'{name}: {exc} Nothing was loaded.') from exc
+            days += window
+            if kind == 'ter':          # the loader reads the month from the file name
+                path = path.rename(raw / f'ter_{window[1][5:7]}-{window[1][:4]}_{i}.xlsx')
+        saved.append((kind, path))
+    return saved, (min(days), max(days)) if days else None
+
+
+def update_store(root, raw, result, save, kind, uploads, start, end):
     """Update data/amfi.sqlite, then refresh the app's own database to match it."""
     from . import amfi_store, workspace
     try:
-        path = None
-        if upload is not None:
-            save('Checking ' + kind.upper())
-            path = raw / ('NAVAll.txt' if kind == 'nav' else 'TER.xlsx')
-            path.write_bytes(upload)
-            result['start'], result['end'] = upload_window(kind, path)
-            if kind == 'ter':          # the loader reads the month from the file name
-                path = path.rename(raw / f"ter_{result['end'][5:7]}-{result['end'][:4]}.xlsx")
-        done = amfi_store.update(root, log=save, kind=kind, upload=path, start=start, end=end)
-        if upload is None: result['start'], result['end'] = done['window']
-        result.update(summary=done['summary'], errors=done['errors'], failed=done['failed'], links=done['links'], problems=done['check']['problems'],
-                      sources=[dict(name=p.rsplit('/', 1)[-1], path=p, downloaded=upload is None) for p in done['sources']])
+        files = None
+        if uploads is not None:
+            save('Checking the files')
+            files, window = save_uploads(raw, uploads)
+            if window: result['start'], result['end'] = window
+        done = amfi_store.update(root, log=save, kind=kind, uploads=files, start=start, end=end)
+        if uploads is None: result['start'], result['end'] = done['window']
+        result.update(summary=done['summary'], master=done['master'], errors=done['errors'], failed=done['failed'], links=done['links'], problems=done['check']['problems'],
+                      sources=[dict(name=p.rsplit('/', 1)[-1], path=p, downloaded=uploads is None) for p in done['sources']])
         save('Refreshing the app')
         workspace.connect(root).close()
     except Exception as exc:
         result['errors'].append(str(exc))
-        result['failed'] = [k for k in (('nav', 'ter') if kind == 'all' else (kind,)) if k not in result['summary']] or result['failed']
+        if uploads is None: result['failed'] = [k for k in (('nav', 'ter') if kind == 'all' else (kind,)) if k not in result['summary']] or result['failed']
     result.update(status='partial' if result['errors'] else 'finished', finished_at=now())
     save('Complete')
 
 
 def update(conn, root, start=None, end=None, *, kind='all', upload=None):
-    if kind not in ('all','nav','ter') or (upload is not None and kind == 'all'):
+    """upload: for data/amfi.sqlite a list of (name, bytes); for the earlier nav.sqlite the bytes of one file of that kind."""
+    to_store = getattr(conn, 'amfi', False)
+    if kind not in ('all','nav','ter') or (upload is not None and kind == 'all' and not to_store):
         raise ValueError('Choose NAV or TER for an upload.')
     explicit = bool(start or end)
     end_day = date.fromisoformat(end) if end else india_today()
@@ -98,7 +123,6 @@ def update(conn, root, start=None, end=None, *, kind='all', upload=None):
     if start_day > end_day or (end_day-start_day).days > 89:
         raise ValueError('Choose an inclusive date range of at most 90 days.')
     start, end = start_day.isoformat(), end_day.isoformat()
-    to_store = getattr(conn, 'amfi', False)
     run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
     raw = root / 'data/raw/manual_updates' / run_id
     report = root / 'reports/manual_updates' / f'{run_id}.json'

@@ -43,9 +43,10 @@ def register_supporting(conn, root):
 
 
 def history_url(kind, start, end):
+    """kind 1, 2 or 3 limits the report to open, close-ended or interval funds; None gives them all in one file."""
     fmt = lambda d: date.fromisoformat(d).strftime('%d-%b-%Y')
     return NAV_BASE + '/DownloadNAVHistoryReport_Po.aspx?' + urllib.parse.urlencode(
-        {'tp': kind, 'frmdt': fmt(start), 'todt': fmt(end)})
+        ({'tp': kind} if kind else {}) | {'frmdt': fmt(start), 'todt': fmt(end)})
 
 
 def ter_url(month, *, excel=True):
