@@ -120,6 +120,16 @@ class Workspace(Store):
         self.assertEqual(json.loads((copy / 'transfer.json').read_text())['counts']['workspace.sqlite']['peer_set_memberships'], 2)
         self.assertFalse((copy / 'data/nav.sqlite').exists())
 
+    def test_shared_saved_work_only_starts_a_folder_without_its_own(self):
+        self.earlier('12'); self.open().close()
+        clone = self.root / 'clone'; (clone / 'data').mkdir(parents=True); backup(self.root / 'data/amfi.sqlite', clone / 'data/amfi.sqlite')
+        saved = workspace.save_shared(self.root); (clone / 'saved-work').mkdir(); (clone / 'saved-work/workspace.sqlite').write_bytes(saved.read_bytes())
+        names = lambda c: [r[0] for r in c.execute('SELECT name FROM peer_sets')]
+        with closing(workspace.connect(clone)) as c:
+            self.assertTrue(names(c)); c.execute("UPDATE peer_sets SET name='Mine'"); c.commit()
+        with closing(workspace.connect(clone)) as c: self.assertEqual(names(c), ['Mine'])
+        self.assertEqual((clone / 'saved-work/workspace.sqlite').read_bytes(), saved.read_bytes())
+
     def test_a_new_server_folder_keeps_the_servers_saved_work(self):
         self.earlier('12'); self.open().close()
         def package(name):
@@ -201,6 +211,10 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({d['kind'] for d in b['downloads']}, {'nav', 'ter', 'master'})
         self.assertTrue(all(d['page'].startswith('https://www.amfiindia.com/') and d['page'] != d['url'] for d in b['downloads']))
         self.assertEqual((await upload(text.encode()))['summary']['nav']['added'], 0)
+        listing = (await self.client.get('/api/updates/files')).text.splitlines()
+        self.assertEqual([line.split(' ', 1) for line in listing], [[d['kind'], d['url']] for d in b['downloads']])
+        plain = await self.client.post('/api/updates/upload', content=text.encode(), headers={'accept': 'text/plain', 'content-type': 'application/octet-stream', 'x-files': json.dumps([['nav file 1', len(text)]])})
+        self.assertEqual(plain.text, 'Done. New values: NAV 0.\n')
         self.assertIn('not an original AMFI', (await upload(text.encode(), b'not a report'))['error'])
         workbook(self.root / 'ter.xlsx', self.base.rows('Alpha Short Term Fund', CODE, range(121, 126)))
         listed = b'AMC,Code,Scheme Name,Type,Category,NAV Name,Min,Launch,Closure,ISIN\nAlpha,2,Alpha Short Term Fund,Open Ended,Debt,Alpha Short Term Fund,0,01-Jan-2024,,\n'

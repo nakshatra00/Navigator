@@ -1,0 +1,60 @@
+# Recreate the database from AMFI
+
+The code on GitHub does not contain AMFI's NAV and TER data. These steps rebuild it from AMFI's own files on a Windows PC with internet. Everything is for Command Prompt (`cmd`).
+
+## 1. Get the code
+
+```bat
+cd /d "%USERPROFILE%"
+git clone --single-branch -b main https://github.com/nakshatra00/Navigator.git NAVigator
+cd NAVigator
+```
+
+`--single-branch` leaves out the ready-made package on the `database` branch.
+
+## 2. Build the database
+
+This needs only Python 3.11 or newer. Nothing else is installed.
+
+```bat
+python download_database.py
+```
+
+It downloads every NAV file since April 2006, every TER file since January 2018 and the scheme list, then builds `data\amfi.sqlite`. Expect it to take about an hour, and allow 5 GB of free space. If the internet drops or AMFI refuses a file, run the same command again: it continues from where it stopped. It has finished when it prints **The database is ready.**
+
+## 3. Start NAVigator
+
+This also needs 64-bit **Python 3.12** and **Node.js 22.12 or newer**. The first two commands are needed once.
+
+```bat
+npm run setup
+npm --prefix frontend install --no-package-lock
+npm run start
+```
+
+Keep the window open. It prints the addresses to use. Afterwards, **Update Latest** on the Data Update page keeps the data current.
+
+## Peer sets, snapshots and anchor dates
+
+They are not AMFI data, so a copy is kept with the code in `saved-work\workspace.sqlite`. A folder that has no saved work of its own starts from that copy. After that it keeps its own in `data\workspace.sqlite`, and a later `git pull` never changes it.
+
+To put the present ones on GitHub, run this on the PC that has them:
+
+```bat
+python save_workspace.py
+git add saved-work
+git commit -m "Update saved work"
+git push
+```
+
+To make another folder use the newer copy, run `git pull` there, close NAVigator, rename its `data\workspace.sqlite`, and start again. What was saved only in that folder stays in the renamed file.
+
+## A server without internet
+
+It cannot download from AMFI. Copy the ready package from the `database` branch as described in [Copy it from GitHub and run it](README-CMD.md#copy-it-from-github-and-run-it), or make a fresh one on a PC where steps 1 to 3 are done:
+
+```bat
+npm run server
+```
+
+Copy the `NAVigator-Server` folder it makes in `reports` to the server through the shared drive, and run its two numbered files. Setup there keeps the server's own peer sets, snapshots and anchor dates.

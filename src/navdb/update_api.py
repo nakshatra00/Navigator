@@ -5,6 +5,7 @@ from contextlib import closing
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 
 from .workspace import connect
@@ -44,6 +45,12 @@ def update_router(root):
             history.append(item)
         return {'active': active, 'history': history}
 
+    @router.get('/files', response_class=PlainTextResponse)
+    def files():
+        """The AMFI files to download, a kind and an address on each line, for the update button (a cmd file)."""
+        from .web import bootstrap
+        with closing(connect(root)) as conn: return ''.join(f"{d['kind']} {d['url']}\n" for d in bootstrap(conn).get('downloads', ()))
+
     @router.post('/run/{kind}')
     def refresh(kind: Literal['all','nav','ter']):
         return run(kind)
@@ -69,6 +76,10 @@ def update_router(root):
         for name, size in files: uploads.append((name, bytes(data[at:at + size]))); at += size
         del data
         for name, content in uploads: detect(name, content)
-        return await run_in_threadpool(run, 'all', uploads)
+        result = await run_in_threadpool(run, 'all', uploads)
+        if request.headers.get('accept') != 'text/plain': return result
+        if result['errors']: return PlainTextResponse('Not updated: ' + ' '.join(result['errors']) + '\n')
+        added = [f"{kind.upper()} {result['summary'][kind]['added']}" for kind in ('nav', 'ter') if kind in result.get('summary', {})]
+        return PlainTextResponse('Done. New values: ' + ', '.join(added) + '.\n')
 
     return router

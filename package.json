@@ -3,7 +3,6 @@
   "private": true,
   "scripts": {
     "setup": "node office.mjs setup",
-    "database": "node office.mjs database",
     "start": "node office.mjs start",
     "backend": "node office.mjs backend",
     "serve": "node office.mjs serve",

@@ -8,6 +8,7 @@ fund when an update regroups schemes.
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 import threading
 from datetime import date, timedelta
@@ -38,6 +39,21 @@ def script(conn, name):
             conn.execute(statement); statement = ''
 
 
+def shared(root):
+    """The copy of saved work kept with the code. It only starts a folder that has none of its own."""
+    return root / 'saved-work/workspace.sqlite'
+
+
+def save_shared(root):
+    path, partial = shared(root), shared(root).with_suffix('.part')
+    path.parent.mkdir(exist_ok=True); partial.unlink(missing_ok=True)
+    conn = connect(root)
+    try: conn.execute('VACUUM main INTO ?', (str(partial),))
+    finally: conn.close()
+    partial.replace(path)
+    return path
+
+
 def connect(root: Path = core.DEFAULT_ROOT, earlier: Path | None = None):
     """earlier: a nav.sqlite outside this folder to copy saved work from, when the workspace is made."""
     root = Path(root).resolve()
@@ -45,6 +61,10 @@ def connect(root: Path = core.DEFAULT_ROOT, earlier: Path | None = None):
     if not store.exists():
         if path.exists(): raise ValueError('data/amfi.sqlite is missing. Restore it, or run amfi-build.')
         return core.connect(root)              # a folder from before the AMFI database existed
+    if not (path.exists() or earlier or (root / 'data/nav.sqlite').exists()) and shared(root).exists():
+        with guard:
+            if not path.exists():
+                partial = path.with_suffix('.part'); shutil.copyfile(shared(root), partial); partial.replace(path)
     conn = sqlite3.connect(path, uri=True, factory=Workspace)
     try:
         conn.row_factory = sqlite3.Row

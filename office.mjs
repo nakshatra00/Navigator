@@ -14,7 +14,7 @@ function run(command, args, cwd = '.') {
 }
 
 if (!['setup','database'].includes(mode) && !existsSync('data/amfi.sqlite') && !existsSync('data/nav.sqlite')) {
-  console.error('Missing data/amfi.sqlite. Run npm run database, or copy the office transfer folder.')
+  console.error('Missing data/amfi.sqlite. Run python download_database.py, or copy the office transfer folder.')
   process.exit(1)
 }
 const needsCheck = existsSync('transfer.json') && !existsSync('data/transfer-verified')
@@ -30,7 +30,7 @@ if (mode === 'setup') {
     run(python, ['-m','navdb.transfer','verify'])
     writeFileSync('data/transfer-verified', new Date().toISOString())
   }
-  console.log('Setup complete. Next: npm run database if this folder has no data yet, otherwise npm run start.')
+  console.log('Setup complete. Next: python download_database.py if this folder has no data yet, otherwise npm run start.')
 } else if (mode === 'serve' || mode === 'start') {
   if (mode === 'start') {
     if (existsSync('server.json') && !existsSync('data/workspace.sqlite')) { console.error('Run "1 Set up NAVigator" first.'); process.exit(1) }
@@ -84,8 +84,6 @@ if (mode === 'setup') {
       if (!process.env.NAVDB_LOCAL_ONLY || host.startsWith('127.')) console.log('NAVigator  http://' + host + '/#updates')
     }
   })
-} else if (mode === 'database') {
-  run(python,['-m','navdb','amfi-build','--download'])
 } else if (mode === 'server') {
   if (existsSync('frontend/node_modules/vite/bin/vite.js')) run(process.execPath, ['node_modules/vite/bin/vite.js','build'], 'frontend')
   run(python,['-m','navdb.transfer','server',process.execPath])
