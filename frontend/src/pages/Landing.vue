@@ -2,7 +2,6 @@
 import Icon from '../components/Icon.vue'
 import CompanyLogo from '../components/CompanyLogo.vue'
 import Logo from '../components/Logo.vue'
-import SiteFooter from '../components/SiteFooter.vue'
 import { formatDate } from '../api.js'
 defineProps({ latest: Object })
 const lines = [
@@ -64,12 +63,12 @@ const lines = [
         </svg>
       </figure>
     </section>
-    <SiteFooter class="foot">
+    <footer>
       <template v-if="latest">
         <span>NAV to <b>{{ formatDate(latest.latest_nav_date) }}</b></span>
         <span>TER to <b>{{ formatDate(latest.latest_ter_date) }}</b></span>
       </template>
-    </SiteFooter>
+    </footer>
   </main>
 </template>
 <style scoped>
@@ -123,8 +122,8 @@ figure::before {
 }
 
 .dial { width:100%; max-height:76svh; display:block; overflow:visible }
-.foot { margin:0 -6vw; padding-inline:6vw }
-.foot b { font-weight:600; color:white }
+footer { display:flex; flex-wrap:wrap; gap:8px 2.4em; min-height:1.5em; padding:0 0 clamp(18px,4svh,48px); font-size:clamp(13px,calc(.95*var(--u)),22px); color:#ffe1df }
+footer b { font-weight:600; color:white }
 .ticks { animation:turn 110s linear infinite }
 .needle { transform:rotate(38deg); animation:seek 10s ease-in-out infinite; filter:drop-shadow(3px 8px 8px #59000b88) drop-shadow(0 0 6px #ffbd4844) }
 .trace { stroke-dasharray:1; animation:trace 3s ease-in-out; }

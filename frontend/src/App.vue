@@ -104,7 +104,7 @@ onUnmounted(()=>{
         <Downloads v-else-if="page==='downloads'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @choose="returnsPeer=$event" />
       </template>
     </main></div>
-    <SiteFooter>Aditya Birla Sun Life AMC Ltd.</SiteFooter>
+    <SiteFooter />
     <div v-if="toast" class="toast" role="status"><span class="toast-icon"><Icon name="check" :size="17" /></span>{{ toast }}<button class="icon-button" aria-label="Dismiss notification" @click="toast=''">×</button></div>
     <FundDetail v-if="fundId&&bootstrap" :key="fundId" :fund-id="fundId" :bootstrap="bootstrap" @close="fundId=null" @changed="refresh" @notify="notify" />
   </div>
