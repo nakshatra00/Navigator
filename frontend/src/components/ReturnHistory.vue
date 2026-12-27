@@ -329,7 +329,7 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
 .graph-head { display:flex; align-items:center; flex-wrap:wrap; gap:4px 14px; margin-bottom:6px; font-size:14px; color:var(--subtle) }
 .top-layout .returns .measure { field-sizing:content; width:auto; border:0; background-color:transparent; padding-left:4px; font-size:17px; font-weight:600; color:var(--ink); cursor:pointer }
 .top-layout .returns .measure:hover { color:var(--wine) }
-.measure option { font-size:15px; font-weight:400 }
+@supports not (appearance:base-select) { .measure option { font-size:15px; font-weight:400 } }
 .spans { display:flex; gap:2px; margin-left:auto; margin-right:30px } .spans button { border:0; background:none; border-radius:6px; padding:5px 11px; font-size:14px; color:var(--subtle) } .spans button:hover { background:#f5f6f8 } .spans button[aria-pressed=true] { background:var(--ivory); color:var(--wine); font-weight:600 }
 .spans .older { color:var(--wine) }
 .dates { display:flex; align-items:center; gap:6px } .top-layout .returns .dates input { width:auto; min-height:32px; border-color:transparent; padding:4px 6px; font-size:14px } .top-layout .returns .dates input:is(:hover,:focus) { border-color:var(--field-border) }

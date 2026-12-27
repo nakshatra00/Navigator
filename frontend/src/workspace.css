@@ -643,6 +643,27 @@ th[aria-sort=ascending] .sort-header span::before, th[aria-sort=descending] .sor
 .filters input[type=search] { flex: 1 1 280px; max-width: 520px; }
 .filters select { width: 230px; }
 .filters .count { font-size: 13px; color: var(--subtle); }
+/* Every dropdown opens as a white card in the app's colours. It is still a real select, so the arrow keys,
+   typing a name, Enter and Escape all work. A browser without base-select shows its own list. */
+@supports (appearance: base-select) {
+  .top-layout select, .top-layout select::picker(select) { appearance: base-select; }
+  .top-layout select { display: inline-flex; align-items: center; gap: 8px; padding-right: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .top-layout select:disabled { cursor: default; }
+  .top-layout select:open { border-color: var(--wine); }
+  .top-layout select::picker-icon { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 1px 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
+  .top-layout select:open::picker-icon { transform: translateY(3px) rotate(225deg); }
+  .top-layout select::picker(select) { min-width: max(anchor-size(width), 180px); max-width: min(560px, calc(100vw - 24px)); max-height: min(420px, 70vh); margin: 6px 0; padding: 6px; background: white; color: var(--ink); border: 1px solid var(--line); border-top: 3px solid var(--gold-edge); border-radius: 10px; box-shadow: 0 14px 40px #1f101538; scrollbar-width: thin; }
+  .top-layout select option { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 12px 6px 10px; border-radius: 6px; font-size: 14px; font-weight: 400; letter-spacing: 0; line-height: 1.35; color: var(--ink); white-space: normal; cursor: pointer; }
+  .top-layout select option::checkmark { content: ""; flex: none; width: 5px; height: 10px; margin: -3px 5px 0 4px; border: solid var(--wine); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .top-layout select option::after { content: attr(data-note); margin-left: auto; padding-left: 20px; font-size: 13px; font-weight: 400; color: var(--subtle); white-space: nowrap; }
+  .top-layout select option:not([data-note])::after { display: none; }
+  .top-layout select option:is(:hover, :focus-visible) { background: var(--ivory); color: var(--wine-dark); outline: none; }
+  .top-layout select option:focus-visible { box-shadow: inset 0 0 0 1px var(--gold-edge); }
+  .top-layout select option:checked { color: var(--wine); font-weight: 600; }
+  .top-layout select optgroup { padding: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--subtle); }
+  .top-layout select option:disabled { color: var(--subtle); cursor: default; }
+}
+@media (prefers-reduced-motion: reduce) { .top-layout select::picker-icon { transition: none; } }
 .grid-scroll { position: relative; overflow-x: auto; container-type: inline-size; transition: opacity .15s; }
 .grid-scroll.busy { opacity: .5; }
 .grid { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }

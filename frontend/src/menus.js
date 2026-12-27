@@ -3,6 +3,8 @@ import { onMounted, onUnmounted } from 'vue'
 export function useMenus(root){
   function close(event){
     if(event?.type==='keydown'&&event.key!=='Escape')return
+    // Escape in an open dropdown closes only the dropdown.
+    if(event?.type==='keydown'&&event.target.closest?.('option'))return
     for(const menu of root.value?.querySelectorAll('details.menu[open]')||[])if(!event||event.type==='keydown'||!menu.contains(event.target)){
       menu.open=false
       if(event?.type==='keydown')menu.querySelector('summary').focus()

@@ -25,7 +25,7 @@ watch(()=>props.bootstrap,load)
   <h1 class="sr-only">{{ view==='history'?'Returns history':'Returns' }}</h1>
   <div v-if="error" class="error-banner" role="alert">{{ error }}<button class="text-button" @click="load">Retry</button></div>
   <component :is="view==='history'?ReturnHistory:PeerComparison" v-if="selected" :key="view==='history'?'history':selected.id" :peer-id="selected.id" :bootstrap="bootstrap" v-bind="view==='history'?{}:{chooseDates,onDatesOpened:()=>emit('datesOpened')}" @notify="emit('notify',$event)" @manage-peer="emit('managePeer',$event)" @open-fund="emit('openFund',$event)">
-    <select v-model="selectedId" class="peer-title" aria-label="Peer set"><option v-for="peer in activePeers" :key="peer.id" :value="peer.id">{{ peer.name }}</option></select>
+    <select v-model="selectedId" class="peer-title" aria-label="Peer set"><option v-for="peer in activePeers" :key="peer.id" :value="peer.id" :data-note="`${peer.member_count} fund${peer.member_count===1?'':'s'}`">{{ peer.name }}</option></select>
   </component>
   <section v-else-if="!error" class="panel empty-workspace"><h2>{{ loading?'Loading peer sets…':'Create a peer set to compare returns.' }}</h2><button v-if="!loading" class="button primary" @click="emit('navigate','peers')">Open peer sets</button></section>
 </template>
@@ -33,5 +33,5 @@ watch(()=>props.bootstrap,load)
 /* The peer set is the page title and the way to change it. */
 .top-layout .peer-title { field-sizing:content; width:auto; max-width:100%; border:0; background-color:transparent; color:white; font-size:25px; font-weight:600; letter-spacing:-.4px; padding:2px 4px 2px 0; cursor:pointer }
 .top-layout .peer-title:hover { color:var(--gold) }
-.peer-title option { color:var(--ink); background:white; font-size:15px; letter-spacing:0 }
+@supports not (appearance:base-select) { .peer-title option { color:var(--ink); background:white; font-size:15px; letter-spacing:0 } }
 </style>
