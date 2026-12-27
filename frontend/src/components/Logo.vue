@@ -1,12 +1,9 @@
 <script setup>
-import { ref } from 'vue'
 // The name is drawn as shapes, so it needs no font. The simple version leaves out the compass marks for small sizes.
 defineProps({ simple: Boolean })
-// The needle swings once when the logo first shows and when it is pointed at, then rests.
-const swing=ref('opening')
 </script>
 <template>
-  <svg class="navigator-logo" :class="swing" @mouseenter="swing||='pointed'" @animationend="swing=''" viewBox="0 -2 789.5 104" role="img" aria-label="NAVigator">
+  <svg class="navigator-logo" viewBox="0 -2 789.5 104" role="img" aria-label="NAVigator">
     <g v-if="simple"><g transform="translate(0.00 0)"><path fill="currentColor" d="M0 0 L19 0 L19 100 L0 100Z"/><path fill="currentColor" d="M65 0 L84 0 L84 100 L65 100Z"/><path fill="currentColor" d="M0 0 L24.7 0 L84 100 L59.3 100Z"/></g>
     <g transform="translate(94.00 0)"><path fill="currentColor" d="M0 100 L21.28 100 L49.0 27.74 L76.72 100 L98 100 L59.64 0 L38.36 0Z"/><path fill="currentColor" d="M25.22 62 L72.78 62 L79.05 78.34 L18.95 78.34Z"/></g>
     <g transform="translate(180.00 0)"><path fill="currentColor" d="M0 0 L21.28 0 L49.0 72.26 L76.72 0 L98 0 L59.64 100 L38.36 100Z"/></g>
@@ -33,9 +30,8 @@ const swing=ref('opening')
 </template>
 <style scoped>
 .navigator-logo { display:block; flex:none; height:1em; width:auto; aspect-ratio:789.5/104 }
-.opening .needle, .pointed .needle { animation:settle 2.4s ease-in-out }
-.opening .needle { animation-delay:.6s }
-@keyframes settle { 16% { transform:rotate(-46deg) } 36% { transform:rotate(24deg) } 54% { transform:rotate(-12deg) } 70% { transform:rotate(6deg) } 84% { transform:rotate(-2.5deg) } }
-:is(.still, .motion-paused) .needle { animation:none }
+.needle { animation:turn 10s linear infinite }
+@keyframes turn { to { transform:rotate(1turn) } }
+:is(.still, .motion-paused) .needle { animation-play-state:paused }
 @media(prefers-reduced-motion:reduce) { .navigator-logo .needle { animation:none } }
 </style>
