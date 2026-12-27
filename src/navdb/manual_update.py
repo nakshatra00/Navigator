@@ -23,6 +23,10 @@ class Busy(ValueError):
     pass
 
 
+class Empty(ValueError):
+    pass
+
+
 @contextmanager
 def update_lock(root, run_id):
     path = root / 'data/manual_update.lock'
@@ -55,8 +59,8 @@ def upload_window(kind, path):
             if not any(k.startswith('Direct Plan - ') and 'Total TER' in k for k in record):
                 raise ValueError('Missing Direct Plan Total TER column.')
             days.add(day)
-    if not days or max(days) > today:
-        raise ValueError('No dated rows found or report contains a future date.')
+    if not days: raise Empty('No dated rows found.')
+    if max(days) > today: raise ValueError('The report contains a future date.')
     if kind == 'ter' and min(days)[:7] != max(days)[:7]:
         raise ValueError('Select one monthly AMFI TER workbook.')
     return min(days), max(days)
@@ -80,11 +84,15 @@ def save_uploads(raw, uploads):
         path.write_bytes(data)
         if kind != 'master':
             try: window = upload_window(kind, path)
+            except Empty as exc:       # AMFI's TER file has no rows for the first days of a month
+                if kind == 'ter' and len(uploads) > 1: continue
+                raise ValueError(f'{name}: {exc} Nothing was loaded.') from exc
             except (ValueError, KeyError, zipfile.BadZipFile) as exc: raise ValueError(f'{name}: {exc} Nothing was loaded.') from exc
             days += window
             if kind == 'ter':          # the loader reads the month from the file name
                 path = path.rename(raw / f'ter_{window[1][5:7]}-{window[1][:4]}_{i}.xlsx')
         saved.append((kind, path))
+    if not saved: raise ValueError('No dated rows found. Nothing was loaded.')
     return saved, (min(days), max(days)) if days else None
 
 

@@ -54,7 +54,7 @@ if (mode === 'setup') {
       return
     }
     const headers = {host:'127.0.0.1:8766'}
-    for (const key of ['content-type','content-length','x-navdb-token','accept']) {
+    for (const key of ['content-type','content-length','x-navdb-token','x-files','accept']) {
       if (req.headers[key]) headers[key] = req.headers[key]
     }
     if (origin) headers.origin = 'http://127.0.0.1:8766'

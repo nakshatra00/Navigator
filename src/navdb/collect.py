@@ -63,6 +63,15 @@ def months(start, end):
         value = date(value.year + (value.month == 12), value.month % 12 + 1, 1)
 
 
+def online():
+    """Whether AMFI answers at all, so that a server without internet says so at once."""
+    try:
+        urllib.request.urlopen(urllib.request.Request(NAV_BASE + '/', method='HEAD', headers={'User-Agent': 'NAV-pilot/0.1 (+manual research)'}), timeout=10).close()
+    except urllib.error.HTTPError: pass
+    except OSError: return False
+    return True
+
+
 def fetch(url, path):
     if path.exists():
         if path.suffix != '.xlsx' or zipfile.is_zipfile(path):

@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from .amfi_link import relink
 from .amfi_load import load_files, load_master, open_store
-from .collect import NAV_BASE, TER_BASE, fetch, history_url, months, ter_url
+from .collect import NAV_BASE, TER_BASE, fetch, history_url, months, online, ter_url
 from .manual_update import Busy, india_today
 
 MASTER_URL = NAV_BASE + '/DownloadSchemeData_Po.aspx?mf=0'
@@ -88,6 +88,7 @@ def update(root, days=14, log=print, kind='all', uploads=None, start=None, end=N
     kinds = ('nav', 'ter') if kind == 'all' else (kind,)
     if uploads: kinds = tuple(k for k in kinds if any(u[0] == k for u in uploads))
     folder = root / 'data/raw/amfi_updates' / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    if not uploads and not online(): raise ValueError('This server cannot reach AMFI. Update it from another PC, as shown on the Data Update page.')
     with lock(root):
         conn = open_store(store_path(root))
         try:

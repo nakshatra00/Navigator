@@ -187,6 +187,12 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         r = await upload(text.replace('200', '202').replace(iso(125), iso(124)).encode(), (self.root / 'ter.xlsx').read_bytes(), listed)
         self.assertEqual((r['errors'], r['summary']['nav']['added'], r['summary']['ter']['added'], r['master'], r['start'], r['end']), ([], 1, 10, 1, '2024-05-01', '2024-05-05'))
         self.assertEqual((await upload(listed))['errors'], [])
+        workbook(self.root / 'empty.xlsx', [])              # AMFI's TER file at the start of a month
+        empty = (self.root / 'empty.xlsx').read_bytes()
+        r = await upload(empty, text.encode())
+        self.assertEqual((r['errors'], r['status']), ([], 'finished'))
+        self.assertIn('No dated rows', (await upload(empty))['errors'][0])
+        self.assertIn('No dated rows', (await upload(empty, empty))['errors'][0])
         future = text.replace(iso(125), '01-Jan-2099').encode()
         r = await upload(text.replace('200', '203').encode(), future)          # one bad file: nothing is loaded
         self.assertEqual((r['status'], r['summary']), ('partial', {}))
@@ -197,7 +203,10 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
             if path.suffix == '.csv': raise RuntimeError('offline')
             path.write_text(text.replace('200', '201').replace(iso(125), iso(126)), encoding='utf8')
         from datetime import date
-        with mock.patch('navdb.amfi_store.fetch', fetch), mock.patch('navdb.amfi_store.time.sleep'), mock.patch('navdb.amfi_store.india_today', return_value=date(2024, 5, 8)), \
+        with mock.patch('navdb.amfi_store.online', return_value=False), mock.patch('navdb.amfi_store.fetch') as unused:
+            r = (await self.client.post('/api/updates/run/all', json={})).json()
+        self.assertIn('another PC', r['errors'][0]); unused.assert_not_called()
+        with mock.patch('navdb.amfi_store.online', return_value=True), mock.patch('navdb.amfi_store.fetch', fetch), mock.patch('navdb.amfi_store.time.sleep'), mock.patch('navdb.amfi_store.india_today', return_value=date(2024, 5, 8)), \
              mock.patch('navdb.manual_update.india_today', return_value=date(2024, 5, 8)):
             r = (await self.client.post('/api/updates/run/all', json={})).json()
         self.assertEqual((r['failed'], r['summary']['nav']['added'], r['status']), (['ter'], 1, 'partial'))

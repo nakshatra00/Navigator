@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api, formatDate } from '../api.js'
+import { isLocal, updateButton } from '../updateButton.js'
 
 const props = defineProps({ bootstrap: Object })
 const emit = defineEmits(['changed'])
@@ -68,6 +69,15 @@ const refresh = kind => run(() => api('/updates/run/' + kind, { method: 'POST', 
 const upload = () => run(() => api('/updates/upload', { method: 'POST', body: new Blob(files.value),
   headers: { 'Content-Type': 'application/octet-stream', 'X-Files': encodeURIComponent(JSON.stringify(files.value.map(f => [f.name, f.size]))) } }))
 
+const local = isLocal(location.hostname)
+function saveButton() {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([updateButton(location.origin)], { type: 'application/octet-stream' }))
+  link.download = 'Update NAVigator.cmd'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
 const count = n => (n || 0).toLocaleString('en-IN')
 function describe(item) {
   if (item.status === 'running') return item.stage
@@ -101,8 +111,17 @@ function describe(item) {
       </article>
     </div>
     <article>
+      <h2>Update from another PC</h2>
+      <p>For a server without internet. Use a Windows PC that has internet and can open this page.</p>
+      <p v-if="local">Open this page on that PC at the office address, not localhost, to get its update button.</p>
+      <template v-else>
+        <button class="button secondary save" @click="saveButton">Save the update button</button>
+        <p>Do this once per PC. Then double-click <b>Update NAVigator</b> on that PC whenever you want new data: it downloads from AMFI and updates this server.</p>
+      </template>
+    </article>
+    <article>
       <h2>Update by hand</h2>
-      <p>If Update Latest cannot reach AMFI, get these files from the direct link or AMFI's website, and add them below.</p>
+      <p>Or get these files from the direct link or AMFI's website, and add them below.</p>
       <ul class="links">
         <li v-for="item in downloads" :key="item.url">
           <b>{{ item.title }}</b>
@@ -158,6 +177,7 @@ article{background:white;border:1px solid var(--line);border-radius:var(--radius
 .links b{min-width:96px;font-size:14px}
 .links .where{display:flex;gap:16px}
 .links a{font-weight:600;color:var(--green)}
+.save{margin:12px 0}
 .drop{border:1px dashed var(--line);border-radius:8px;padding:16px;display:grid;gap:10px;justify-items:start;overflow-wrap:anywhere}
 .drop.dragging{background:#f5eded}
 label{font-size:13px;font-weight:600}
