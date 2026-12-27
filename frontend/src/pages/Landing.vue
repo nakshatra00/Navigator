@@ -25,7 +25,7 @@ const lines = [
           <image href="/aditya-birla-asset-management.png" width="780" height="330" clip-path="url(#emblem)"/>
           <image href="/aditya-birla-asset-management.png" width="780" height="330" clip-path="url(#lettering)" filter="url(#white-type)"/>
         </svg>
-        <span aria-hidden="true" class="cross">&times;</span>
+        <span aria-hidden="true" class="rule"></span>
         <span><b>NAV</b>igator</span>
       </div>
       <button :aria-label="paused?'Play motion':'Pause motion'" type="button" @click="$emit('toggle')">
@@ -36,10 +36,10 @@ const lines = [
     </header>
     <section class="intro">
       <div class="copy">
-        <div class="kicker">Fixed income research</div>
-        <h1>See where <br>your fund <em>stands.</em></h1>
+        <div class="kicker">Fixed income workspace</div>
+        <h1>See where <br>your fund stands.</h1>
         <p>Compare mutual fund returns, peer rankings and quartile gaps over time.</p>
-        <a href="#returns">Enter Workspace <Icon name="arrow" :size="23" /></a>
+        <a href="#returns">Navigate <Icon name="arrow" :size="23" /></a>
       </div>
       <figure aria-label="Sample comparison. The highlighted fund ranks first among three illustrative funds.">
         <svg class="dial" viewBox="0 0 700 570" aria-hidden="true">
@@ -78,7 +78,6 @@ const lines = [
             <text x="622" y="82" text-anchor="middle" font-size="17" font-weight="600">Rank 1 of 3</text>
           </g>
         </svg>
-        <figcaption>Sample comparison</figcaption>
       </figure>
     </section>
     <footer>
@@ -109,18 +108,17 @@ const lines = [
 @keyframes facet-drift { 50% { transform:translateX(clamp(18px,4vw,64px)) } }
 .identity { display:flex; align-items:center; gap:clamp(12px,1.55vw,26px); font-size:clamp(21px,calc(2.3*var(--u)),58px); letter-spacing:-.045em }
 .amc { width:clamp(116px,calc(11.5*var(--u)),300px); height:auto }
-.cross { color:#f5c483; font-size:.75em; font-weight:300 }
+.rule { width:1px; height:clamp(40px,calc(4.2*var(--u)),104px); background:#ffffff80 }
 header,button,a,.kicker { display:flex; align-items:center }
 header { justify-content:space-between; padding:clamp(18px,4svh,56px) 0 0 }
 button { padding:9px 14px; gap:7px; border-radius:24px; font-size:13px; color:#fff; border:1px solid #ffffff54; background:#42000c29 }
 button:hover { background:#ffffff23 }
 .intro { display:grid; grid-template-columns:43fr 57fr; align-items:center; flex:1; padding:1svh 0 }
 .copy { animation:enter .85s ease-out }
-.kicker,figcaption { text-transform:uppercase; letter-spacing:.2em; font-weight:600; font-size:clamp(12px,calc(.9*var(--u)),22px); color:#ffda99 }
+.kicker { text-transform:uppercase; letter-spacing:.2em; font-weight:600; font-size:clamp(12px,calc(.9*var(--u)),22px); color:#ffda99 }
 .kicker { gap:14px }
 .kicker::before { content:""; height:2px; width:38px; background:currentColor }
 h1 { font:600 clamp(42px,calc(5.3*var(--u)),150px)/1.1 "Segoe UI",sans-serif; letter-spacing:-.055em; margin:22px 0; color:white }
-em { font-family:Georgia,serif; font-weight:400; color:#ffd28a }
 p { max-width:25em; font-size:clamp(16px,calc(1.4*var(--u)),36px); line-height:1.6; color:#ffe1df; margin:0 }
 a { width:fit-content; gap:28px; margin-top:36px; background:#fff8eb; color:#8e1121; padding:.95em 1.5em; border-radius:9px; font-weight:650; font-size:clamp(16px,calc(1.25*var(--u)),30px); box-shadow:0 10px 35px #31000d4d; transition:transform .3s,background .3s }
 a svg { transition:transform .3s }
@@ -142,7 +140,6 @@ figure::before {
 }
 
 .dial { width:100%; max-height:76svh; display:block; overflow:visible }
-figcaption { position:relative; left:1.5%; color:#ffdfd9; font-size:clamp(11px,calc(.75*var(--u)),18px) }
 footer { display:flex; flex-wrap:wrap; gap:8px 2.4em; min-height:1.5em; padding:0 0 clamp(18px,4svh,48px); font-size:clamp(13px,calc(.95*var(--u)),22px); color:#ffe1df }
 footer b { font-weight:600; color:white }
 .ticks { animation:turn 110s linear infinite }
