@@ -10,7 +10,7 @@ The `database` branch of this private repository holds everything in one downloa
 cd /d "%USERPROFILE%"
 git clone --depth 1 -b database https://github.com/nakshatra00/Navigator.git NAVigator-Download
 cd NAVigator-Download
-unpack.cmd
+.\unpack.cmd
 ```
 
 `unpack.cmd` joins the parts into `NAVigator.zip`, checks it and extracts the `NAVigator-Server` folder.
@@ -27,7 +27,7 @@ If `tar` is not recognised, right-click the zip and choose **Extract All**.
 
 ```bat
 cd NAVigator-Server*
-"1 Set up NAVigator.cmd"
+".\1 Set up NAVigator.cmd"
 ```
 
 It asks for the NAVigator folder used on that computer until now. Paste its path and press Enter: peer sets, snapshots and anchor dates are copied from there, and that folder is only read. If there is none, just press Enter to start with the peer sets saved in the download.
@@ -35,7 +35,7 @@ It asks for the NAVigator folder used on that computer until now. Paste its path
 **4. Start**, every time, from the same folder. Keep the window open; it prints the addresses to use.
 
 ```bat
-"2 Start NAVigator.cmd"
+".\2 Start NAVigator.cmd"
 ```
 
 **5. Update the data later.** With internet, click **Update Latest** on Data Update. Without it, use the update button described under Updating data. There is no need to download from GitHub again for new data. For a new version of the app, repeat all steps with a new download folder name, and give the present folder in step 3.
