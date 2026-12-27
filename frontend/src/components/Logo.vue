@@ -32,6 +32,5 @@ defineProps({ simple: Boolean })
 .navigator-logo { display:block; flex:none; height:1em; width:auto; aspect-ratio:789.5/104 }
 .needle { animation:turn 10s linear infinite }
 @keyframes turn { to { transform:rotate(1turn) } }
-:is(.still, .motion-paused) .needle { animation-play-state:paused }
 @media(prefers-reduced-motion:reduce) { .navigator-logo .needle { animation:none } }
 </style>

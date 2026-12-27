@@ -2,9 +2,9 @@
 import Icon from '../components/Icon.vue'
 import CompanyLogo from '../components/CompanyLogo.vue'
 import Logo from '../components/Logo.vue'
+import SiteFooter from '../components/SiteFooter.vue'
 import { formatDate } from '../api.js'
-defineProps({ paused: Boolean, latest: Object })
-defineEmits(['toggle'])
+defineProps({ latest: Object })
 const lines = [
   'M0 408 L68 380 116 389 176 338 231 362 281 332 331 340 417 277 459 295 510 246 556 253 645 178',
   'M0 408 L58 417 98 393 145 418 194 382 262 397 326 362 402 373 453 342 495 361 554 331 606 346 700 308',
@@ -12,22 +12,17 @@ const lines = [
 ]
 </script>
 <template>
-  <main class="landing" :class="{ still: paused }">
+  <main class="landing">
     <header>
       <div class="identity">
         <CompanyLogo class="amc" />
         <span aria-hidden="true" class="rule"></span>
         <Logo class="name" />
       </div>
-      <button :aria-label="paused?'Play motion':'Pause motion'" type="button" @click="$emit('toggle')">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-          <path :d="paused?'M4 2l10 6-10 6Z':'M3 2h3v12H3zm7 0h3v12h-3z'"/>
-        </svg>{{ paused?'Play':'Pause' }} motion
-      </button>
     </header>
     <section class="intro">
       <div class="copy">
-        <div class="kicker">Fixed income workspace</div>
+        <div class="kicker">FIXED INCOME INTELLIGENCE</div>
         <h1>See where <br>your fund stands.</h1>
         <p>Compare mutual fund returns, peer rankings and quartile gaps over time.</p>
         <a href="#returns">Navigate <Icon name="arrow" :size="23" /></a>
@@ -69,12 +64,12 @@ const lines = [
         </svg>
       </figure>
     </section>
-    <footer>
+    <SiteFooter class="foot">
       <template v-if="latest">
         <span>NAV to <b>{{ formatDate(latest.latest_nav_date) }}</b></span>
         <span>TER to <b>{{ formatDate(latest.latest_ter_date) }}</b></span>
       </template>
-    </footer>
+    </SiteFooter>
   </main>
 </template>
 <style scoped>
@@ -99,10 +94,8 @@ const lines = [
 .name { font-size:clamp(17px,calc(2.15*var(--u)),54px) }
 .amc { width:clamp(116px,calc(11.5*var(--u)),300px); height:auto }
 .rule { width:1px; height:clamp(40px,calc(4.2*var(--u)),104px); background:#ffffff80 }
-header,button,a,.kicker { display:flex; align-items:center }
+header,a,.kicker { display:flex; align-items:center }
 header { justify-content:space-between; padding:clamp(18px,4svh,56px) 0 0 }
-button { padding:9px 14px; gap:7px; border-radius:24px; font-size:13px; color:#fff; border:1px solid #ffffff54; background:#42000c29 }
-button:hover { background:#ffffff23 }
 .intro { display:grid; grid-template-columns:43fr 57fr; align-items:center; flex:1; padding:1svh 0 }
 .copy { animation:enter .85s ease-out }
 .kicker { font-weight:600; font-size:clamp(16px,calc(1.4*var(--u)),36px); color:#ffda99 }
@@ -112,7 +105,7 @@ a { width:fit-content; gap:28px; margin-top:36px; background:#fff8eb; color:#8e1
 a svg { transition:transform .3s }
 a:hover { transform:translateY(-3px); background:#ffda98 }
 a:hover svg { transform:translateX(6px) }
-:is(a,button):focus-visible { outline:3px solid #ffda98; outline-offset:5px }
+a:focus-visible { outline:3px solid #ffda98; outline-offset:5px }
 figure { margin:0; text-align:center; position:relative; isolation:isolate }
 figure::before {
   content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
@@ -121,7 +114,6 @@ figure::before {
   animation:sunrise 14s ease-in-out infinite alternate;
 }
 @keyframes sunrise { from { opacity:.45; transform:scale(.94) } to { opacity:1; transform:scale(1.06) } }
-.still figure::before { animation-play-state:paused }
 @media(prefers-reduced-motion:reduce){ figure::before { animation:none } }
 @media(max-width:480px){
   .identity { gap:11px }
@@ -129,21 +121,16 @@ figure::before {
   .rule { height:36px }
   .name { font-size:14px }
 }
-@media(max-width:410px){
-  header button { font-size:0; gap:0; padding:10px }
-}
 
 .dial { width:100%; max-height:76svh; display:block; overflow:visible }
-footer { display:flex; flex-wrap:wrap; gap:8px 2.4em; min-height:1.5em; padding:0 0 clamp(18px,4svh,48px); font-size:clamp(13px,calc(.95*var(--u)),22px); color:#ffe1df }
-footer b { font-weight:600; color:white }
+.foot { margin:0 -6vw; padding-inline:6vw }
+.foot b { font-weight:600; color:white }
 .ticks { animation:turn 110s linear infinite }
 .needle { transform:rotate(38deg); animation:seek 10s ease-in-out infinite; filter:drop-shadow(3px 8px 8px #59000b88) drop-shadow(0 0 6px #ffbd4844) }
 .trace { stroke-dasharray:1; animation:trace 3s ease-in-out; }
 .trace:last-child,.points { filter:drop-shadow(0 0 3px #ffab3780); }
 .points { animation:reveal 3.4s ease }
 .pulse { transform-origin:667px 115px; animation:pulse 2.6s infinite }
-.still *, .still::before { animation-play-state:paused }
-.still .trace,.still .points,.still .copy { animation:none }
 
 @keyframes enter { from { opacity:.35; transform:translateY(16px) } }
 @keyframes turn { to { transform:rotate(360deg) } }
@@ -151,16 +138,15 @@ footer b { font-weight:600; color:white }
 @keyframes trace { from { stroke-dashoffset:1 } to { stroke-dashoffset:0 } }
 @keyframes reveal { 0%,70%{opacity:0} 100%{opacity:1} }
 @keyframes pulse { from {transform:scale(.6)} to {transform:scale(1.8);opacity:0} }
+@media(max-height:620px) and (min-width:801px){ h1 { margin:12px 0 } a { margin-top:20px } .dial { max-height:66svh } }
 @media(max-width:800px){
   .intro { grid-template-columns:1fr; gap:24px; padding:36px 0 20px }
-  button { padding:7px 9px; font-size:12px }
   h1 { font-size:clamp(36px,10vw,64px); margin:16px 0 }
   a { margin-top:22px }
   figure { width:min(100%,440px); margin:auto }
 }
 @media(prefers-reduced-motion:reduce){
   .landing::before,.landing * { animation:none; transition:none }
-  button { display:none }
   a:hover,a:hover svg { transform:none }
 }
 </style>

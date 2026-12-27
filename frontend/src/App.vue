@@ -4,6 +4,8 @@ import { api, formatDate } from './api.js'
 import Icon from './components/Icon.vue'
 import FundDetail from './components/FundDetail.vue'
 import BrandPair from './components/BrandPair.vue'
+import Logo from './components/Logo.vue'
+import SiteFooter from './components/SiteFooter.vue'
 import Landing from './pages/Landing.vue'
 import Funds from './pages/Funds.vue'
 import Peers from './pages/Peers.vue'
@@ -18,13 +20,6 @@ const onPage=item=>(item.pages||[item.id]).includes(page.value),pages=nav.flatMa
 const moved={rolling:'history',overview:'updates',anchors:'returns'},chooseDates=ref(false)
 const page=ref(location.hash?'returns':'home'),bootstrap=ref(null),error=ref(''),refreshing=ref(false),fundId=ref(null),toast=ref(''),mobileNav=ref(false),returnsPeer=ref(null)
 const navRegion=ref(null), menuTrigger=ref(null)
-const motionKey='navigator.pauseBackgroundMotion'
-const motionPaused=ref(false)
-try { motionPaused.value=localStorage.getItem(motionKey)==='true' } catch { /* Storage may be blocked. */ }
-function toggleMotion(){
-  motionPaused.value=!motionPaused.value
-  try { localStorage.setItem(motionKey,String(motionPaused.value)) } catch { /* Keep this session's choice. */ }
-}
 
 function closeNavigation(event){
   if(event?.type==='keydown'){
@@ -64,11 +59,11 @@ onUnmounted(()=>{
   window.removeEventListener('hashchange',syncRoute);clearTimeout(timer)})
 </script>
 <template>
-  <Landing v-if="page==='home'" :paused="motionPaused" :latest="bootstrap" @toggle="toggleMotion" />
-  <div v-show="page!=='home'" class="app-shell top-layout" :class="{'motion-paused':motionPaused}"><a href="#main-content" class="skip-link" @click.prevent="$refs.content.focus()">Skip to content</a>
+  <Landing v-if="page==='home'" :latest="bootstrap" />
+  <div v-show="page!=='home'" class="app-shell top-layout"><a href="#main-content" class="skip-link" @click.prevent="$refs.content.focus()">Skip to content</a>
     <header class="masthead">
       <a class="mast-brand" href="#" aria-label="NAVigator home">
-        <BrandPair light />
+        <Logo simple />
       </a>
       <nav ref="navRegion" class="mast-nav" aria-label="Main navigation">
         <a v-for="item in nav" :key="item.id" class="mast-link" :href="'#'+item.id"
@@ -79,7 +74,6 @@ onUnmounted(()=>{
         </button>
         <span v-if="highlight" aria-hidden="true" class="nav-indicator" :style="highlight"></span>
         <div v-show="mobileNav" id="workspace-links">
-          <BrandPair class="menu-brand" />
           <a v-for="item in nav" :key="item.id" :href="'#'+item.id" :aria-current="onPage(item)?'page':undefined" @click="mobileNav=false"><Icon :name="item.icon" :size="16" />{{ item.label }}</a>
         </div>
       </nav>
@@ -95,7 +89,7 @@ onUnmounted(()=>{
     <div class="main-shell"><main id="main-content" ref="content" tabindex="-1" :data-view="page">
       <div v-if="error" class="error-banner" role="alert">{{ error }}<button class="button secondary" @click="refresh">Retry connection</button></div>
       <div v-if="!bootstrap&&!error" class="loading-state" role="status">
-        <BrandPair light class="opening-brand" />
+        <BrandPair class="opening-brand" />
         <svg class="market-loader" viewBox="0 0 108 48" aria-hidden="true">
         <path d="M3 37 25 19 41 29 63 10 78 22 104 4" />
         <path d="M3 37 25 19 41 29 63 10 78 22 104 4" pathLength="100" />
@@ -110,26 +104,17 @@ onUnmounted(()=>{
         <Downloads v-else-if="page==='downloads'" :bootstrap="bootstrap" :initial-peer-id="returnsPeer" @choose="returnsPeer=$event" />
       </template>
     </main></div>
-    <footer class="mast-footer">
-      <img src="/aditya-birla-asset-management.png" alt="Aditya Birla Capital Asset Management" />
-      <span>Aditya Birla Sun Life AMC Ltd.</span>
-      <nav aria-label="Footer navigation"><a href="#returns">Returns</a><a href="#history">Returns history</a><a href="#peers">Peer sets</a><button type="button" class="motion" @click="toggleMotion">{{ motionPaused ? 'Resume background motion' : 'Pause background motion' }}</button></nav>
-    </footer>
+    <SiteFooter>Aditya Birla Sun Life AMC Ltd.</SiteFooter>
     <div v-if="toast" class="toast" role="status"><span class="toast-icon"><Icon name="check" :size="17" /></span>{{ toast }}<button class="icon-button" aria-label="Dismiss notification" @click="toast=''">×</button></div>
     <FundDetail v-if="fundId&&bootstrap" :key="fundId" :fund-id="fundId" :bootstrap="bootstrap" @close="fundId=null" @changed="refresh" @notify="notify" />
   </div>
 </template>
 
 <style scoped>
-#workspace-links .menu-brand { display:none }
 .loading-state .opening-brand { display:flex; justify-content:center; margin-bottom:30px }
 .loading-state .opening-brand { font-size:20px }
 .loading-state .opening-brand :deep(.company) { width:130px }
-.mast-footer img { width:132px }
 .mast-menu { display:none }
-.mast-footer .motion { border:0; background:none; padding:0; font-size:13px; color:inherit }
-.mast-footer .motion:hover { color:var(--wine); text-decoration:underline }
-@media(prefers-reduced-motion:reduce) { .mast-footer .motion { display:none } }
 @media(min-width:1061px) {
   .masthead { gap:clamp(30px,4vw,72px) }
   .mast-nav { gap:6px }
@@ -139,11 +124,8 @@ onUnmounted(()=>{
 }
 @media(max-width:1060px) {
   .mast-menu { display:flex }
-  #workspace-links .menu-brand { display:flex; justify-content:center; font-size:12.5px; padding:6px 0 12px; border-bottom:1px solid var(--line) }
 }
 @media(max-width:540px) {
     .masthead { gap:4px }
-  .mast-footer { font-size:12px }
-  .mast-footer img { width:110px }
 }
 </style>

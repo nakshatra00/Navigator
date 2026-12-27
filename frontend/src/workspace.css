@@ -29,10 +29,9 @@ main:focus { outline: none; }
   position: relative; z-index: 40; background: var(--crimson); color: white;
   display: flex; align-items: center; gap: 18px; padding: 0 var(--gutter); min-height: 72px;
 }
-.mast-brand { display: flex; flex: none; align-items: center; }
-/* The company logo gives way first; the phone menu shows it instead. */
-@media (max-width: 1240px) { .mast-brand .brand-pair :is(.company, .separator) { display: none; } }
-@media (max-width: 400px) { .mast-brand .brand-pair { font-size: 12px; } }
+.mast-brand { display: flex; flex: none; align-items: center; color: white; font-size: 18px; }
+@media (max-width: 540px) { .mast-brand { font-size: 13px; } }
+@media (max-width: 400px) { .mast-brand { font-size: 12px; } }
 .mast-nav, .mast-dates, .mast-dates button, .mast-menu, .mast-link { display: flex; align-items: center; }
 .mast-nav { align-self: stretch; position: relative; gap: 2px; }
 .mast-link, .mast-menu {
@@ -56,12 +55,7 @@ main:focus { outline: none; }
   background: white; box-shadow: 0 8px 30px #18112524; max-height: calc(100dvh - 70px); overflow: auto;
 }
 #workspace-links a { display: flex; align-items: center; padding: 10px; gap: 10px; border-radius: 5px; }
-.motion-toggle {
-  display: flex; align-items: center; width: 100%; min-height: 44px; gap: 10px;
-  margin-top: 4px; padding: 10px; color: var(--subtle); font-size: 13px;
-  background: transparent; border: none; border-top: 1px solid var(--line);
-}
-.motion-toggle:hover, #workspace-links a:hover { background: var(--surface); }
+#workspace-links a:hover { background: var(--surface); }
 #workspace-links a[aria-current] { color: var(--wine); background: var(--ivory); font-weight: 600; }
 .mast-dates { margin-left: auto; gap: 16px; font-size: 12px; color: #ffe2de; line-height: 1.25; white-space: nowrap; }
 .mast-dates strong { display: block; font-weight: 600; color: white; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -70,13 +64,6 @@ main:focus { outline: none; }
 .mast-dates button:disabled svg { animation: mast-refresh 1.3s linear infinite; }
 @keyframes mast-refresh { to { transform: rotate(360deg) } }
 .masthead :is(a,button):focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
-.mast-footer {
-  display: flex; gap: 18px; align-items: center; padding: 12px var(--gutter); flex-wrap: wrap;
-  background: white; border-top: 1px solid var(--line); color: var(--subtle); font-size: 13px;
-}
-.mast-footer img { width: 114px; }
-.mast-footer nav { display: flex; gap: 18px; margin-left: auto; }
-.mast-footer a:hover { color: var(--wine); text-decoration: underline; }
 @media (max-width: 1450px) {
   .mast-link, .mast-menu { padding-inline: 8px; font-size: 14px; }
 }
@@ -104,8 +91,6 @@ main:focus { outline: none; }
   .mast-menu { padding: 0 4px; }
   .mast-dates { gap: 8px; }
   .mast-dates button { padding: 8px; border: none; }
-  .mast-footer { gap: 12px; }
-  .mast-footer nav { margin: 0; }
 }
 @media (max-width: 359px) {
   .masthead { padding-inline: 8px; gap: 3px; }
@@ -127,7 +112,6 @@ main:focus { outline: none; }
     linear-gradient(132deg, transparent 54%, #ffbb5116 54% 61%, #ff794315 61% 72%, transparent 72%),
     linear-gradient(56deg, transparent 63%, #72001726 63% 74%, #ffd6840c 74% 85%, transparent 85%);
   animation: facet-arrival 1s cubic-bezier(.22,.74,.27,1), facet-drift 15s 1s ease-in-out infinite;
-  animation-play-state: running, var(--ambient-state, running);
 }
 .page-heading > div:first-child { animation: title-arrival 370ms ease-out; }
 .top-layout .page-heading :is(h1, h1 + p, .sheet-link, .pill) { color: white; }
@@ -416,7 +400,6 @@ dialog::backdrop { background: rgb(18 24 39 / 42%); }
   .top-layout :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea) { font-size: 16px; }
 }
 /* Only the decorative loops pause. Busy indicators track real work. */
-.motion-paused { --ambient-state: paused; }
 /* Independent translation lets the entrance finish before the slow drift. */
 @keyframes facet-drift {
   0%, 100% { translate: 0; }
@@ -449,7 +432,7 @@ dialog::backdrop { background: rgb(18 24 39 / 42%); }
   transform: scale(.97);
 }
 @media (prefers-reduced-motion: reduce) {
-  .motion-toggle, .updates .notice[role=status]::after, .sheet-controls .sheet-primary[aria-busy=true]::after { display: none; }
+  .updates .notice[role=status]::after, .sheet-controls .sheet-primary[aria-busy=true]::after { display: none; }
   .main-shell::after, .page-heading > div:first-child, #workspace-links, .modal[open], .toast { animation: none; }
   .top-layout button:active:not(:disabled) { transform: none; }
 }
