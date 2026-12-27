@@ -182,6 +182,25 @@ class Store(unittest.TestCase):
         self.assertEqual((len(result['errors']), result['check']['problems'], result['check']['latest_nav']), (2, [], '2024-02-09'))
         self.assertFalse((root / 'data/amfi.lock').exists()); self.assertFalse((root / 'data/nav.sqlite').exists())
 
+    def test_full_download_continues_where_it_stopped(self):
+        from datetime import date
+        root = self.root / 'fresh'; refused, asked = {'ter_02-2024.xlsx'}, []
+        def fake(url, path):
+            asked.append(path.name)
+            if path.name in refused: raise RuntimeError('refused')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.suffix == '.xlsx': workbook(path, self.rows('Alpha Short Term Fund', CODE, range(12, 25)))
+            else: path.write_text(self.nav(days=range(40)), encoding='utf8')
+        with mock.patch.multiple(amfi_store, fetch=fake, india_today=lambda: date(2024, 2, 9), FIRST_NAV='2023-10-01', FIRST_TER='2024-01-01'), mock.patch.object(amfi_store.time, 'sleep'):
+            with self.assertRaisesRegex(ValueError, '1 files.*again'): amfi_store.download(root, log=lambda m: None)
+            self.assertEqual(asked.count('ter_02-2024.xlsx'), 3); refused.clear(); asked.clear()
+            amfi_store.download(root, log=lambda m: None)
+        self.assertEqual(asked, ['ter_02-2024.xlsx'])
+        raw = root / 'data/raw/amfi_full'
+        self.assertEqual(sorted(p.name for p in raw.glob('nav_*')), ['nav_2023-10-01_2023-12-29.txt.gz', 'nav_2023-12-30_2024-02-09.txt.gz'])
+        next(raw.glob('scheme_master_*')).unlink()
+        self.assertEqual(amfi_store.build(root, log=lambda m: None)['check']['nav_rows'], 160)
+
     def test_side_plans_never_become_the_main_growth_code(self):
         side = HEAD + ''.join(f'{c};{n};{p};Growth;;;{v + d};{iso(d)}\n' for d in range(120) for c, n, p, v in (
             (8, 'Alpha Short Term Fund - Segregated Portfolio 1 - Direct Plan - Growth', 'Direct Plan', 1), (9, 'Alpha Short Term Fund - Unclaimed Redemption - Direct Growth', 'Direct Plan', 100)))

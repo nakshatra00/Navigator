@@ -44,7 +44,7 @@ def parser():
     c = commands.add_parser('export'); c.add_argument('dataset', choices=['nav', 'expenses', 'members', 'classifications']); c.add_argument('output', type=Path)
     c.add_argument('--fund-id', type=int); c.add_argument('--peer-id', type=int); c.add_argument('--subcategory-id', type=int); c.add_argument('--category-id', type=int); c.add_argument('--start', default=START); c.add_argument('--end', default=END)
     c = commands.add_parser('backup'); c.add_argument('output', type=Path)
-    commands.add_parser('amfi-build', help='Load every saved AMFI file into the complete database, data/amfi.sqlite')
+    c = commands.add_parser('amfi-build', help='Load every saved AMFI file into the complete database, data/amfi.sqlite'); c.add_argument('--download', action='store_true', help="First download AMFI's whole history")
     c = commands.add_parser('amfi-update', help='Fetch the newest AMFI NAV and TER files into data/amfi.sqlite'); c.add_argument('--days', type=int, default=14)
     commands.add_parser('amfi-check', help='Test data/amfi.sqlite for gaps and inconsistencies')
     return p
@@ -78,7 +78,9 @@ def main(argv=None):
 def amfi(root, args):
     from . import amfi_store as store
     try:
-        if args.command == 'amfi-build': result = store.build(root)
+        if args.command == 'amfi-build':
+            if args.download: store.download(root, lambda m: print(m, flush=True))
+            result = store.build(root)
         elif args.command == 'amfi-update': result = store.update(root, args.days)
         else:
             if not store.store_path(root).exists(): raise ValueError('Run amfi-build first')

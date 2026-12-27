@@ -4,7 +4,9 @@ The app reads it through workspace.py. What people create in the app is kept apa
 """
 from __future__ import annotations
 
+import gzip
 import os
+import shutil
 import re
 import time
 from contextlib import contextmanager
@@ -23,6 +25,9 @@ TER_FILES = ('universe_ter_history/*.xlsx', 'manual_updates/*/ter_*.xlsx', 'manu
 MASTER_FILES = ('amfi_full/scheme_master_*.csv', 'amfi_updates/*/scheme_master_*.csv', 'manual_updates/*/scheme_master_*.csv')
 
 
+FIRST_NAV, FIRST_TER = '2006-04-01', '2018-01-01'      # AMFI serves nothing earlier
+
+
 def store_path(root):
     return root / 'data/amfi.sqlite'
 
@@ -38,6 +43,30 @@ def lock(root):
         with stream: stream.write(str(os.getpid()))
         yield
     finally: path.unlink(missing_ok=True)
+
+
+def download(root, log=print):
+    """Fetch AMFI's whole history into data/raw/amfi_full. Files already there are kept, so running it again continues."""
+    folder, today = root / 'data/raw/amfi_full', india_today()
+    jobs = [(folder / f'nav_{a}_{b}.txt.gz', history_url(None, a, b)) for a, b in nav_windows(date.fromisoformat(FIRST_NAV), today)]
+    jobs += [(folder / f'ter_{m}.xlsx', ter_url(m)) for m in months(FIRST_TER, today.isoformat())]
+    jobs += [(folder / f'navall_{today}.txt', NAV_BASE + '/spages/NAVAll.txt'), (folder / f'scheme_master_{today}.csv', MASTER_URL)]
+    for turn in range(3):
+        waiting = [j for j in jobs if not j[0].exists()]
+        if turn and waiting: log(f'Trying {len(waiting)} failed files again in a minute'); time.sleep(60)
+        for n, (path, url) in enumerate(waiting, 1):
+            log(f'Downloading {n} of {len(waiting)}: {path.name}')
+            try:
+                if path.suffix != '.gz': fetch(url, path)
+                else:
+                    plain, partial = path.with_suffix(''), path.with_suffix('.gz.part')
+                    fetch(url, plain)
+                    with plain.open('rb') as source, gzip.open(partial, 'wb', 6) as target: shutil.copyfileobj(source, target)
+                    partial.replace(path); plain.unlink()
+            except (RuntimeError, OSError) as exc: log(f'  {exc}')
+            time.sleep(3)                          # AMFI refuses rapid requests
+    missing = [path.name for path, _ in jobs if not path.exists()]
+    if missing: raise ValueError(f"{len(missing)} files could not be downloaded: {', '.join(missing[:5])}. Run the same command again to continue.")
 
 
 def build(root, log=print):
