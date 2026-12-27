@@ -5,7 +5,7 @@ import calendar
 import hashlib
 import json
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from datetime import date, timedelta
 
 from .core import now
@@ -77,19 +77,30 @@ def nav_at(conn, series_id, target):
     return dict(result) if result else None
 
 
-def average_ter(conn, fund_id, start, end, preloaded=None):
-    """Weight observed Direct-plan TER over (start NAV date, end NAV date]."""
-    first=parse_day(start)+timedelta(days=1); last=parse_day(end)
-    days=(last-first).days+1
-    rows=conn.execute('''SELECT e.id,e.observation_date,e.total_ter_scaled,e.total_raw,
+def ter_history(conn, fund_id, end):
+    """A fund's Direct-plan TER disclosures up to a date, oldest first."""
+    return conn.execute('''SELECT e.id,e.observation_date,e.total_ter_scaled,e.total_raw,
         e.definition_version,e.source_id,e.source_row,d.sha256
         FROM expense_disclosures e JOIN plans p ON p.id=e.plan_id
         JOIN source_documents d ON d.id=e.source_id
         WHERE p.fund_id=? AND p.plan_type='DIRECT' AND e.scope='plan'
           AND e.total_ter_scaled IS NOT NULL AND e.observation_date<=?
-        ORDER BY e.observation_date,e.id''',(fund_id,end)).fetchall() if preloaded is None else [r for r in preloaded if r['observation_date']<=end]
+        ORDER BY e.observation_date,e.id''',(fund_id,end)).fetchall()
+
+
+def average_ter(conn, fund_id, start, end, preloaded=None):
+    """Weight observed Direct-plan TER over (start NAV date, end NAV date].
+
+    preloaded is the fund's ter_history up to end or later."""
+    first=parse_day(start)+timedelta(days=1); last=parse_day(end)
+    days=(last-first).days+1
+    history=ter_history(conn,fund_id,end) if preloaded is None else preloaded
+    # Only the disclosures in the period count, and the last one on or before its first day.
+    published=lambda row:row['observation_date']
+    before=bisect_right(history,first.isoformat(),key=published)
+    begin=bisect_left(history,history[before-1]['observation_date'],key=published) if before else 0
     grouped={}
-    for row in rows: grouped.setdefault(row['observation_date'],[]).append(dict(row))
+    for row in history[begin:bisect_right(history,end,key=published)]: grouped.setdefault(row['observation_date'],[]).append(row)
     dates=sorted(grouped)
     prior=[d for d in dates if d<=first.isoformat()]
     if days<=0 or not prior:
@@ -140,7 +151,7 @@ def calculate(conn, fund_ids, end_date, anchors, lookup=None):
         if not fund: raise ValueError(f'Fund {fund_id} was not found.')
         series=conn.execute("SELECT s.id,s.amfi_code FROM nav_series s JOIN plans p ON p.id=s.plan_id WHERE p.fund_id=? AND p.plan_type='DIRECT' AND s.option_type='GROWTH' AND s.representative=1",(fund_id,)).fetchone()
         end_nav=(lookup.nav(series['id'],end_date) if lookup else nav_at(conn,series['id'],end_date)) if series else None
-        periods=[]
+        periods=[]; expenses=None
         for anchor in checked:
             # A one-day change compares the last two published NAVs, including
             # when the requested end date falls on a weekend or holiday.
@@ -163,7 +174,10 @@ def calculate(conn, fund_ids, end_date, anchors, lookup=None):
                         if not math.isfinite(value): raise OverflowError()
                         result['annualised_return_pct']=value
                         result['period_return_pct']=((end_nav['nav_scaled']/start_nav['nav_scaled'])-1)*100
-                        avg,coverage,reason=(lookup.ter(fund_id,start_nav['valuation_date'],end_nav['valuation_date']) if lookup else average_ter(conn,fund_id,start_nav['valuation_date'],end_nav['valuation_date']))
+                        if lookup: avg,coverage,reason=lookup.ter(fund_id,start_nav['valuation_date'],end_nav['valuation_date'])
+                        else:
+                            if expenses is None: expenses=ter_history(conn,fund_id,end_nav['valuation_date'])
+                            avg,coverage,reason=average_ter(conn,fund_id,start_nav['valuation_date'],end_nav['valuation_date'],preloaded=expenses)
                         result.update(average_ter_pct=avg,ter_coverage=coverage,ter_unavailable_reason=reason,
                                       estimated_gross_return_pct=value+avg if avg is not None else None,
                                       estimated_gross_period_return_pct=result['period_return_pct']+avg*elapsed/365 if avg is not None else None)
@@ -217,8 +231,8 @@ def compare(conn, peer_id, end_date, anchors, membership_as_of=None, lookup=None
     return result
 
 
-class RollingLookup:
-    """Load each fund's relevant NAV and TER reports once per rolling batch."""
+class HistoryLookup:
+    """Load each fund's relevant NAV and TER reports once per batch of days."""
     def __init__(self,conn,peer_id,first_anchor,last_day):
         self.conn=conn;self.navs={};self.expenses={};self.ter_cache={}
         members=conn.execute('''SELECT DISTINCT f.id,s.id series_id FROM peer_set_memberships m
@@ -233,11 +247,7 @@ class RollingLookup:
                     WHERE n.series_id=? AND n.valuation_date BETWEEN ? AND ? ORDER BY n.valuation_date''',
                     (series,(first_anchor-timedelta(days=7)).isoformat(),last_day))]
                 self.navs[series]=([r['valuation_date'] for r in navrows],navrows)
-            self.expenses[fund]=[dict(r) for r in conn.execute('''SELECT e.id,e.observation_date,e.total_ter_scaled,e.total_raw,
-                e.definition_version,e.source_id,e.source_row,d.sha256 FROM expense_disclosures e
-                JOIN plans p ON p.id=e.plan_id JOIN source_documents d ON d.id=e.source_id
-                WHERE p.fund_id=? AND p.plan_type='DIRECT' AND e.scope='plan' AND e.total_ter_scaled IS NOT NULL
-                AND e.observation_date<=? ORDER BY e.observation_date,e.id''',(fund,last_day))]
+            self.expenses[fund]=ter_history(conn,fund,last_day)
 
     def nav(self,series,target):
         dates,rows=self.navs.get(series,([],[]));i=bisect_right(dates,target)-1
@@ -273,9 +283,9 @@ def peer_timeseries(conn, peer_id, anchor_date, start_date, end_date, membership
     if member_date and not conn.execute('''SELECT 1 FROM peer_set_memberships WHERE peer_set_id=? AND valid_from<=?
         AND (valid_to IS NULL OR valid_to>?) LIMIT 1''',(peer_id,member_date,member_date)).fetchone():
         raise ValueError('No peer-set members are active on the selected membership date.')
-    first_anchor=rolling_anchor(start,rolling_period,rolling_days) if rolling_period is not None else None
+    first_anchor=rolling_anchor(start,rolling_period,rolling_days) if rolling_period is not None else anchor
     if rolling_period=='1D': first_anchor=date.fromordinal(max(1,first_anchor.toordinal()-7))
-    lookup=RollingLookup(conn,peer_id,first_anchor,end_date) if rolling_period is not None else None
+    lookup=HistoryLookup(conn,peer_id,first_anchor,end_date)
     fields=('annualised_return_pct','period_return_pct','average_ter_pct','estimated_gross_return_pct',
             'estimated_gross_period_return_pct','rank','gross_rank','gap_to_q1_pp','gap_to_median_pp',
             'gap_to_q3_pp','gap_to_q4_pp','gross_gap_to_q1_pp','gross_gap_to_median_pp',

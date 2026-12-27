@@ -155,7 +155,9 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(f['fund_id'], round(f['periods'][0]['average_ter_pct'], 6), f['periods'][0]['rank']) for f in r['funds']], [(1, .4, 1), (11, .5, 2)])
         saved = await self.client.post('/api/peers/5/comparisons', json=body | {'expected_signature': r['signature']})
         self.assertEqual(saved.status_code, 201, saved.text)
-        self.assertEqual((await self.get(f"/api/peers/5/comparisons/{saved.json()['id']}"))['result'], r)
+        stored = (await self.get(f"/api/peers/5/comparisons/{saved.json()['id']}"))['result']
+        for fund in stored['funds']: self.assertTrue(fund['periods'][0]['ter_coverage'].pop('segments'))     # kept when saved, left out of the live result
+        self.assertEqual(stored, r)
         peer = (await self.client.post('/api/peers', json={'name': 'New', 'subcategory_id': 7})).json()['id']
         self.assertEqual((await self.client.post('/api/memberships', json={'peer_set_id': peer, 'fund_ids': [1, 11], 'valid_from': '2024-01-01'})).status_code, 201)
         self.assertEqual((await self.client.post('/api/memberships', json={'peer_set_id': peer, 'fund_ids': [1], 'valid_from': '2024-02-01'})).status_code, 409)

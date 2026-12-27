@@ -227,8 +227,13 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 8765):
     @app.post('/api/peers/{peer_id}/comparisons/calculate')
     def calculate_peer(peer_id:int,body:ComparisonRequest):
         conn=connection()
-        try: return compare(conn,peer_id,body.end_date,[a.model_dump() for a in body.anchors],membership_as_of=body.membership_as_of)
+        try: result=compare(conn,peer_id,body.end_date,[a.model_dump() for a in body.anchors],membership_as_of=body.membership_as_of)
         finally: conn.close()
+        # The page shows no daily TER, which is nearly all of the size. The signature covers it and saved comparisons keep it.
+        for fund in result['funds']:
+            for period in fund['periods']:
+                if period['ter_coverage']: del period['ter_coverage']['segments']
+        return result
 
     @app.get('/api/peers/{peer_id}/returns-history')
     def returns_history(peer_id:int,anchor_date:str,start_date:str,end_date:str,membership_as_of:str|None=None):
