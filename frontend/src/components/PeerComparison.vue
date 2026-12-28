@@ -363,11 +363,11 @@ tr:has(.fund .cell:focus-visible) > * { background:#f3e9eb }
 .in-q2 { --shade:#f8fcf1; --deep:#e6f3cf }
 .in-q3 { --shade:#fffaf0; --deep:#fdebc8 }
 .in-q4 { --shade:#fef5f4; --deep:#fbd9d6 }
-/* Our fund keeps its cream row. With all periods shown, its figures show their quartile. */
-.mine > * { background:#fff7e6; font-weight:600 }
-.all .mine .fund { background:#fff7e6 }
-.all .mine td { background:var(--shade,#fff7e6) }
+/* Our fund has a gold outline and keeps its quartile's shade, so its highlight cannot be taken for a quartile. */
+.mine > *,.mine:last-child > * { border-block:2px solid var(--gold-edge); font-weight:700 }
+.mine > :not(.up,.down) { color:var(--wine) }
 .mine > :first-child { box-shadow:inset 4px 0 var(--gold-edge) }
+.mine > :last-child { border-right:2px solid var(--gold-edge) }
 tbody tr:not(.mine,[class*=in-q]):hover > * { background:var(--shade,#fafafb) }
 tr[class*=in-q]:not(.mine):hover > * { background:color-mix(in srgb,var(--shade),var(--deep) 45%) }
 @media(max-width:600px) {
