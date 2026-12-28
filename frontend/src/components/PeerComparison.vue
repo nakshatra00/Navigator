@@ -7,8 +7,7 @@ import AnchorDates from './AnchorDates.vue'
 import Icon from './Icon.vue'
 import { code as amfi, day, fileName, nav, percent, points, saveExcel } from '../xlsx.js'
 import Modal from './Modal.vue'
-import DifferenceBar from './DifferenceBar.vue'
-import { pickNumber } from '../difference.js'
+import { difference, pickNumber } from '../difference.js'
 import { freshness, ownFundGaps, quartile } from '../insights.js'
 import { ANNUALISED, GROSS, overOneYear } from '../returnAudit.js'
 import { sortFunds } from '../sorting.js'
@@ -162,7 +161,15 @@ function pickCell(fund,col){
   picks.value=pickNumber(picks.value,{id:pickId(fund,col),kind:isGap(key)?'gap':isRank(key)?'rank':'percent',value:v,text:`${value(v,key)}${isGap(key)?' pp':''}`,fund:fund.fund_name,label:`${name}, ${measure}`})
 }
 const pickId=(fund,col)=>`${fund.fund_id}-${col.index}-${isGap(col.group.key)?basis.value:''}${col.group.source}`
-const picked=(fund,col)=>picks.value.some(p=>p.id===pickId(fund,col))
+const pickNote=computed(()=>{
+  const say=p=>`${p.text} (${p.fund}, ${p.label})`,[a,b]=picks.value
+  return b?`${say(a)} − ${say(b)} = ${difference(picks.value)}`:a?`${say(a)}. Right-click another to see the difference.`:''
+})
+// The answer sits beside the second number.
+function pickMarks(fund,col){
+  const at=picks.value.findIndex(p=>p.id===pickId(fund,col))
+  return at<0?{}:{class:'picked',title:pickNote.value,'data-difference':at===1?difference(picks.value):null}
+}
 watch(result,()=>{picks.value=[]})
 const tone=v=>v==null||Math.abs(v)<0.005?'':v>0?'up':'down'
 function csvLabel(col){
@@ -327,9 +334,9 @@ async function datesChosen(){
           <thead v-else><tr><th rowspan="2" class="fund" :aria-sort="ariaSort('fund')" data-csv-label="Fund"><button type="button" class="sort" @click="sortBy('fund')">Fund</button></th><th v-for="group in visibleGroups" :key="group.key" :colspan="visibleAnchors.length" class="measure" data-csv-label="">{{ group.label }}</th></tr>
             <tr><th v-for="col in columns" :key="col.key" :class="{first:col.position===0}" :aria-sort="ariaSort(col.group.key,col.index)" :data-csv-label="csvLabel(col)" :title="`From ${formatDate(col.anchor.anchor_date)}${cutoff(col)!=null?` · cutoff ${cutoff(col).toFixed(2)}%`:''}`"><button type="button" class="sort" @click="sortBy(col.group.key,col.index)">{{ col.anchor.key==='CUSTOM'?formatDate(col.anchor.anchor_date,true):anchorLabel(col.anchor.key) }}</button></th></tr></thead>
           <tbody><tr v-for="fund in funds" :key="fund.fund_id" :data-fund="fund.fund_id" :class="[rowShade(fund),{mine:isOwn(fund)}]">
-            <td v-if="viewMode==='single'" class="rank"><button type="button" class="cell" :class="{picked:picked(fund,rankCol)}" @contextmenu.prevent="pickCell(fund,rankCol)" @click="inspection={fundId:fund.fund_id,colKey:rankCol.key}">{{ value(cellValue(fund,rankCol),'rank') }}</button></td>
+            <td v-if="viewMode==='single'" class="rank"><button type="button" class="cell" v-bind="pickMarks(fund,rankCol)" @contextmenu.prevent="pickCell(fund,rankCol)" @click="inspection={fundId:fund.fund_id,colKey:rankCol.key}">{{ value(cellValue(fund,rankCol),'rank') }}</button></td>
             <th scope="row" class="fund" :data-csv-value="`${fund.fund_name}${fund.amfi_code?` (${fund.amfi_code})`:''}`"><button type="button" class="cell" :title="fundTitle(fund)" @click="emit('openFund',fund.fund_id)">{{ fund.fund_name }}</button><small v-for="problem in dataProblems(fund)" :key="problem">{{ problem }}</small></th>
-            <td v-for="col in columns" :key="col.key" :class="[isGap(col.group.key)&&tone(cellValue(fund,col)),cellShade(fund,col),{main:col.group.key==='annual'&&viewMode==='single',first:col.position===0}]" :title="cellTitle(fund,col)"><button type="button" class="cell" :class="{picked:picked(fund,col)}" @contextmenu.prevent="pickCell(fund,col)" :data-days="navGap(fund,col)?`${navGap(fund,col)}d`:null" :aria-label="`${fund.fund_name}, ${col.group.label}, ${anchorLabel(col.anchor.key)}: ${value(cellValue(fund,col),col.group.key)}`" @click="inspection={fundId:fund.fund_id,colKey:col.key}">{{ value(cellValue(fund,col),col.group.key) }}</button></td>
+            <td v-for="col in columns" :key="col.key" :class="[isGap(col.group.key)&&tone(cellValue(fund,col)),cellShade(fund,col),{main:col.group.key==='annual'&&viewMode==='single',first:col.position===0}]" :title="cellTitle(fund,col)"><button type="button" class="cell" v-bind="pickMarks(fund,col)" @contextmenu.prevent="pickCell(fund,col)" :data-days="navGap(fund,col)?`${navGap(fund,col)}d`:null" :aria-label="`${fund.fund_name}, ${col.group.label}, ${anchorLabel(col.anchor.key)}: ${value(cellValue(fund,col),col.group.key)}`" @click="inspection={fundId:fund.fund_id,colKey:col.key}">{{ value(cellValue(fund,col),col.group.key) }}</button></td>
           </tr></tbody>
         </table>
       </div>
@@ -337,7 +344,7 @@ async function datesChosen(){
       <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Click any number to see its NAV dates and working, or a fund to see its profile. Right-click two numbers to see the difference: the first minus the second, from unrounded figures. Ranks use annualised returns. The shades show each fund’s quartile, from green for the first to red for the last.</p><p v-if="visibleAnchors.some(a=>a.anchor.key==='1D')">1D compares each fund’s last two published NAVs. A small day count marks NAVs that are more than one day apart.</p><p>NAV and TER dates are the latest saved on or before the chosen date. A fund is marked when they are more than 7 days old.</p><p>Net period return is NAV change. </p><p v-if="!historical"><b>Annualised return.</b> {{ ANNUALISED }}</p><p><template v-if="!historical"><b>Estimated gross.</b> {{ GROSS }}</template> Missing TER stays unavailable. Hover over a cell for the actual NAV dates and data warnings.</p><p>Q1–Q3 use ranked cutoff positions rounded to the nearest rank, with halves rounded up. Q4 is the lowest eligible return. Gaps are fund return minus cutoff in percentage points. Ties share a rank. At least two funds are required for cutoff values.</p><p v-if="historical">Earlier snapshots preserve their original annualisation and quartile methods. Q4 and other values not stored in those snapshots remain unavailable; period returns may be derived from their stored NAVs and TER.</p></details>
       <Modal v-if="inspect" :title="inspect.fund.fund_name" :subtitle="`${inspect.col.group.label} · ${anchorLabel(inspect.col.anchor.key)}`" @close="inspection=null"><div class="comparison-detail"><p><b>Displayed:</b> {{ value(cellValue(inspect.fund,inspect.col),inspect.col.group.key) }}{{ isGap(inspect.col.group.key)?' pp':'' }}</p><p><b>Requested period:</b> {{ formatDate(inspect.col.anchor.anchor_date) }} → {{ formatDate(result.end_date) }}</p><p><b>Actual NAVs:</b> {{ formatDate(inspect.period?.start_nav?.valuation_date) }} ({{ inspect.period?.start_nav?.raw_value??'—' }}) → {{ formatDate(inspect.period?.end_nav?.valuation_date) }} ({{ inspect.period?.end_nav?.raw_value??'—' }}) · {{ elapsed(inspect.period)??'—' }} days</p><template v-if="inspect.period?.period_return_pct!=null"><p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ fmtPct(inspect.period.period_return_pct) }}</p><p v-if="explained"><b>Net annualised:</b> <template v-if="compounded(inspect.col.anchor)">((end NAV ÷ start NAV) ^ (365 ÷ {{ elapsed(inspect.period) }} days) − 1) × 100</template><template v-else>{{ fmtPct(inspect.period.period_return_pct) }} × 365 ÷ {{ elapsed(inspect.period) }} days</template> = {{ fmtPct(inspect.period.annualised_return_pct) }}</p></template><p v-if="inspect.period?.average_ter_pct!=null"><b>Calendar-weighted TER:</b> {{ fmtPct(inspect.period.average_ter_pct) }} · last used disclosure {{ formatDate(inspect.period.ter_coverage?.last_disclosure_date) }}</p><p v-if="explained&&inspect.period?.estimated_gross_return_pct!=null"><b>Estimated gross annualised:</b> <template v-if="historical">{{ fmtPct(inspect.period.annualised_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }}</template><template v-else>the same way as net, with TER compounded back</template> = {{ fmtPct(inspect.period.estimated_gross_return_pct) }}</p><p v-if="explained&&inspect.period?.estimated_gross_period_return_pct!=null"><b>Estimated gross period:</b> <template v-if="historical">{{ fmtPct(inspect.period.period_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} × {{ elapsed(inspect.period) }} ÷ 365</template><template v-else>(end NAV ÷ start NAV × e ^ ({{ fmtPct(inspect.period.average_ter_pct) }} × {{ elapsed(inspect.period) }} ÷ 365) − 1) × 100</template> = {{ fmtPct(inspect.period.estimated_gross_period_return_pct) }}</p><p v-if="gapExplanation(inspect.period,inspect.col)"><b>Quartile gap:</b> {{ gapExplanation(inspect.period,inspect.col) }}</p><p v-for="warning in [inspect.period?.unavailable_reason,inspect.period?.ter_unavailable_reason,...(inspect.period?.ter_coverage?.warnings||[])].filter(Boolean)" :key="warning" class="detail-warning">{{ warning }}</p><p v-if="historical" class="detail-warning">This snapshot uses an earlier calculation method; displayed values are the stored results.</p><p class="detail-note">Values are rounded for display. Select a different cell to inspect another fund or period.</p></div></Modal>
     </template>
-    <DifferenceBar :picks="picks" @close="picks=[]" />
+    <p class="sr-only" role="status">{{ pickNote }}</p>
     <Modal v-if="choosingDates" title="Periods and saved dates" subtitle="Tick what you want as tabs on Returns." wide @close="datesChosen"><AnchorDates @notify="emit('notify',$event)" /></Modal>
   </section>
 </template>
@@ -367,7 +374,9 @@ thead th { font-size:13px; color:var(--subtle); border-color:var(--line) }
 td:not(.rank) .cell { padding-right:14px }
 .cell { position:relative }
 .cell:hover { background:#f3e9eb; color:var(--wine) }
-.cell.picked,.cell.picked:hover { background:var(--wine); color:white }
+.cell.picked { box-shadow:inset 0 0 0 1px #870e2580 }
+.cell[data-difference]::after { content:attr(data-difference); position:absolute; z-index:2; top:50%; right:calc(100% + 3px); transform:translateY(-50%); padding:2px 7px; border:1px solid var(--line); border-radius:5px; background:white; color:var(--ink); font-size:12px; font-weight:600; line-height:18px; white-space:nowrap; box-shadow:0 2px 6px #1a00071f; pointer-events:none }
+.rank .cell[data-difference]::after { right:auto; left:calc(100% + 3px) }
 .cell[data-days]::before { content:attr(data-days); font-size:11px; color:var(--bronze); margin-right:6px }
 .fund small { color:#994109; background:var(--ivory); border-radius:4px; padding:2px 7px; margin-left:6px; font-size:12px }
 .main { font-weight:600 }
