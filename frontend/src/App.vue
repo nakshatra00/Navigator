@@ -5,6 +5,8 @@ import Icon from './components/Icon.vue'
 import FundDetail from './components/FundDetail.vue'
 import BrandPair from './components/BrandPair.vue'
 import Logo from './components/Logo.vue'
+import KeyHelp from './components/KeyHelp.vue'
+import { useKeys } from './keys.js'
 import SiteFooter from './components/SiteFooter.vue'
 import Landing from './pages/Landing.vue'
 import Funds from './pages/Funds.vue'
@@ -44,6 +46,14 @@ function syncRoute(){const asked=location.hash.slice(1),hash=moved[asked]||asked
 function navigate(id){location.hash=id;syncRoute()}
 async function refresh(){refreshing.value=true;error.value='';try{bootstrap.value=await api('/bootstrap')}catch(e){error.value=e.message}finally{refreshing.value=false}}
 function notify(message){toast.value=message;clearTimeout(timer);timer=setTimeout(()=>toast.value='',5000)}
+const help=ref(false),inside=run=>()=>page.value==='home'?false:run()
+useKeys({
+  ...Object.fromEntries(nav.map((item,i)=>[String(i+1),()=>navigate(item.id)])),
+  // A link or button that has the focus keeps its own Enter.
+  Enter:event=>page.value==='home'&&!event.target.closest('a,button')?navigate('returns'):false,
+  '?':inside(()=>{help.value=true}),
+  '/':inside(()=>{const box=document.querySelector('#main-content input[type=search]');if(!box)return false;box.focus();box.select()}),
+})
 onMounted(()=>{
   document.addEventListener('pointerdown',closeNavigation)
   document.addEventListener('focusin',closeNavigation)
@@ -81,6 +91,7 @@ onUnmounted(()=>{
         <span v-for="key in ['nav','ter']" :key="key" :title="formatDate(bootstrap['latest_'+key+'_date'])">
           {{ key.toUpperCase() }} <strong>{{ formatDate(bootstrap['latest_'+key+'_date'],true) }}</strong>
         </span>
+        <button class="mast-keys" aria-label="Keyboard controls" title="Keyboard controls (?)" @click="help=true">?</button>
         <button :disabled="refreshing" @click="refresh" aria-label="Refresh workspace" title="Refresh workspace">
           <Icon name="refresh" :size="16" />
         </button>
@@ -105,6 +116,7 @@ onUnmounted(()=>{
       </template>
     </main></div>
     <SiteFooter />
+    <KeyHelp v-if="help" @close="help=false" />
     <div v-if="toast" class="toast" role="status"><span class="toast-icon"><Icon name="check" :size="17" /></span>{{ toast }}<button class="icon-button" aria-label="Dismiss notification" @click="toast=''">×</button></div>
     <FundDetail v-if="fundId&&bootstrap" :key="fundId" :fund-id="fundId" :bootstrap="bootstrap" @close="fundId=null" @changed="refresh" @notify="notify" />
   </div>
@@ -115,6 +127,8 @@ onUnmounted(()=>{
 .loading-state .opening-brand { font-size:20px }
 .loading-state .opening-brand :deep(.company) { width:130px }
 .mast-menu { display:none }
+.mast-keys { color:var(--gold); font-weight:600 }
+@media(max-width:1180px) { .mast-dates .mast-keys { display:none } }
 @media(min-width:1061px) {
   .masthead { gap:clamp(30px,4vw,72px) }
   .mast-nav { gap:6px }

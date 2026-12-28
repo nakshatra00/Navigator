@@ -11,13 +11,14 @@ import { freshness, ownFundGaps } from '../insights.js'
 import { ANNUALISED, overOneYear } from '../returnAudit.js'
 import { sortFunds } from '../sorting.js'
 import { useMenus } from '../menus.js'
+import { useKeys } from '../keys.js'
 
-const props=defineProps({peerId:Number,bootstrap:Object,chooseDates:Boolean})
+const props=defineProps({peerId:Number,bootstrap:Object,chooseDates:Boolean,keep:{type:Object,default:()=>({})}})
 const emit=defineEmits(['notify','managePeer','openFund','datesOpened'])
 const today=props.bootstrap.today, latest=()=>props.bootstrap.latest_nav_date||props.bootstrap.settings.end
-const endDate=ref(latest()),membershipMode=ref('today'),membershipDate=ref(today)
+const endDate=ref(props.keep.date||latest()),membershipMode=ref('today'),membershipDate=ref(today)
 const selection=ref(loadSelection()),savedAnchors=ref([]),customDate=ref('')
-const result=ref(null),viewMode=ref('single'),viewIndex=ref(0),basis=ref('gross')
+const result=ref(null),viewMode=ref(props.keep.mode||'single'),viewIndex=ref(0),basis=ref(props.keep.basis||'gross')
 const snapshots=ref([]),selectedSnapshot=ref(''),error=ref(''),busy=ref(false),stale=ref(false)
 const freshnessData=ref({}),freshnessError=ref(false),inspection=ref(null),sorting=ref(null),root=ref(null)
 const closeMenus=useMenus(root)
@@ -188,6 +189,11 @@ function keys(event){
 }
 onMounted(()=>document.addEventListener('keydown',keys))
 onUnmounted(()=>document.removeEventListener('keydown',keys))
+watch([result,viewMode,viewIndex,basis,endDate],()=>{
+  if(!result.value||selectedSnapshot.value)return
+  Object.assign(props.keep,{period:result.value.anchors[viewIndex.value]?.key,mode:viewMode.value,basis:basis.value,date:endDate.value===latest()?'':endDate.value})
+})
+useKeys({g:()=>{if(result.value?.gross_thresholds)basis.value=basis.value==='gross'?'net':'gross'},e:()=>{if(result.value&&!busy.value&&!exporting.value)exportExcel()}})
 function pick(index){viewMode.value='single';viewIndex.value=index}
 function toggleSaved(id){
   const list=selection.value.saved,i=list.indexOf(id)
@@ -199,7 +205,7 @@ const validDate=date=>/^20\d\d-/.test(date||'')
 function changed(show){clearTimeout(timer);timer=setTimeout(()=>{if(validDate(endDate.value)&&(membershipMode.value!=='custom'||validDate(membershipDate.value))&&(!customDate.value||validDate(customDate.value)))run(show)},500)}
 async function loadSnapshots(){try{snapshots.value=await api(`/peers/${props.peerId}/comparisons`)}catch(e){error.value=e.message}}
 async function run(show){
-  const current=++runRequest,wanted=typeof show==='string'?show:result.value?.anchors[viewIndex.value]?.key
+  const current=++runRequest,wanted=typeof show==='string'?show:result.value?.anchors[viewIndex.value]?.key||props.keep.period
   const saved=savedAnchors.value.filter(a=>selection.value.saved.includes(a.id))
   const periods=PRESETS.filter(p=>selection.value.presets.includes(p))
   if(!periods.length&&!saved.length&&!customDate.value)periods.push(...PRESETS)
@@ -309,7 +315,7 @@ async function datesChosen(){
           </tr></tbody>
         </table>
       </div>
-      <p class="keys"><kbd>←</kbd><kbd>→</kbd> period <kbd>↑</kbd><kbd>↓</kbd> fund <kbd>Enter</kbd> open fund</p>
+      <p class="keys"><kbd>←</kbd><kbd>→</kbd> period <kbd>↑</kbd><kbd>↓</kbd> fund <kbd>Enter</kbd> open fund <kbd>Shift</kbd><kbd>↑</kbd><kbd>↓</kbd> peer set <kbd>?</kbd> all keys</p>
       <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Click any number to see its NAV dates and working, or a fund to see its profile. Ranks use annualised returns.</p><p v-if="visibleAnchors.some(a=>a.anchor.key==='1D')">1D compares each fund’s last two published NAVs. A small day count marks NAVs that are more than one day apart.</p><p>NAV and TER dates are the latest saved on or before the chosen date. A fund is marked when they are more than 7 days old.</p><p>Net period return is NAV change. </p><p v-if="!historical"><b>Annualised return.</b> {{ ANNUALISED }}</p><p>Estimated gross annualised return adds the calendar-weighted average TER; gross period return adds TER × days ÷ 365. Missing TER stays unavailable. Hover over a cell for the actual NAV dates and data warnings.</p><p>Q1–Q3 use ranked cutoff positions rounded to the nearest rank, with halves rounded up. Q4 is the lowest eligible return. Gaps are fund return minus cutoff in percentage points. Ties share a rank. At least two funds are required for cutoff values.</p><p v-if="historical">Earlier snapshots preserve their original annualisation and quartile methods. Q4 and other values not stored in those snapshots remain unavailable; period returns may be derived from their stored NAVs and TER.</p></details>
       <Modal v-if="inspect" :title="inspect.fund.fund_name" :subtitle="`${inspect.col.group.label} · ${anchorLabel(inspect.col.anchor.key)}`" @close="inspection=null"><div class="comparison-detail"><p><b>Displayed:</b> {{ value(cellValue(inspect.fund,inspect.col),inspect.col.group.key) }}{{ isGap(inspect.col.group.key)?' pp':'' }}</p><p><b>Requested period:</b> {{ formatDate(inspect.col.anchor.anchor_date) }} → {{ formatDate(result.end_date) }}</p><p><b>Actual NAVs:</b> {{ formatDate(inspect.period?.start_nav?.valuation_date) }} ({{ inspect.period?.start_nav?.raw_value??'—' }}) → {{ formatDate(inspect.period?.end_nav?.valuation_date) }} ({{ inspect.period?.end_nav?.raw_value??'—' }}) · {{ elapsed(inspect.period)??'—' }} days</p><template v-if="inspect.period?.period_return_pct!=null"><p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ fmtPct(inspect.period.period_return_pct) }}</p><p v-if="explained"><b>Net annualised:</b> <template v-if="compounded(inspect.col.anchor)">((end NAV ÷ start NAV) ^ (365 ÷ {{ elapsed(inspect.period) }} days) − 1) × 100</template><template v-else>{{ fmtPct(inspect.period.period_return_pct) }} × 365 ÷ {{ elapsed(inspect.period) }} days</template> = {{ fmtPct(inspect.period.annualised_return_pct) }}</p></template><p v-if="inspect.period?.average_ter_pct!=null"><b>Calendar-weighted TER:</b> {{ fmtPct(inspect.period.average_ter_pct) }} · last used disclosure {{ formatDate(inspect.period.ter_coverage?.last_disclosure_date) }}</p><p v-if="explained&&inspect.period?.estimated_gross_return_pct!=null"><b>Estimated gross annualised:</b> {{ fmtPct(inspect.period.annualised_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} = {{ fmtPct(inspect.period.estimated_gross_return_pct) }}</p><p v-if="explained&&inspect.period?.estimated_gross_period_return_pct!=null"><b>Estimated gross period:</b> {{ fmtPct(inspect.period.period_return_pct) }} + {{ fmtPct(inspect.period.average_ter_pct) }} × {{ elapsed(inspect.period) }} ÷ 365 = {{ fmtPct(inspect.period.estimated_gross_period_return_pct) }}</p><p v-if="gapExplanation(inspect.period,inspect.col)"><b>Quartile gap:</b> {{ gapExplanation(inspect.period,inspect.col) }}</p><p v-for="warning in [inspect.period?.unavailable_reason,inspect.period?.ter_unavailable_reason,...(inspect.period?.ter_coverage?.warnings||[])].filter(Boolean)" :key="warning" class="detail-warning">{{ warning }}</p><p v-if="historical" class="detail-warning">This snapshot uses an earlier calculation method; displayed values are the stored results.</p><p class="detail-note">Values are rounded for display. Select a different cell to inspect another fund or period.</p></div></Modal>
     </template>
@@ -346,7 +352,7 @@ td:not(.rank) .cell { padding-right:14px }
 .fund small { color:#994109; background:var(--ivory); border-radius:4px; padding:2px 7px; margin-left:6px; font-size:12px }
 .main { font-weight:600 }
 tr:has(.fund .cell:focus-visible) > * { background:#f3e9eb }
-.keys { float:right; margin:12px 0 0; font-size:13px; color:#ffe1df } .keys kbd { display:inline-block; min-width:20px; margin:0 2px 0 0; padding:1px 5px; border:1px solid #ffffff52; border-radius:4px; text-align:center; font:inherit; font-size:12px } .keys kbd:nth-of-type(odd):not(:first-child) { margin-left:12px }
+.keys { float:right; margin:12px 0 0; font-size:13px; color:#ffe1df } .keys kbd { display:inline-block; min-width:20px; margin:0 2px 0 0; padding:1px 5px; border:1px solid #ffffff52; border-radius:4px; text-align:center; font:inherit; font-size:12px } .keys kbd:is(:nth-of-type(3),:nth-of-type(5),:nth-of-type(6),:nth-of-type(9)) { margin-left:12px }
 @media(hover:none) { .keys { display:none } }
 
 .mine > * { background:#fff7e6; font-weight:600 }

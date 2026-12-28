@@ -7,6 +7,7 @@ import FundTable from '../components/FundTable.vue'
 import Pagination from '../components/Pagination.vue'
 import { fundRows, isOwn, ownFirst } from '../fundList.js'
 import { useMenus } from '../menus.js'
+import { neighbour, peerKeys, useKeys } from '../keys.js'
 import { code, day, fileName, saveCsv, saveExcel } from '../xlsx.js'
 const props = defineProps({ bootstrap: Object, initialPeerId: Number })
 const emit = defineEmits(['changed','notify','openFund','openReturns','choose'])
@@ -47,6 +48,7 @@ async function loadSelected() {
 watch(selectedId,()=>{memberPage.value=1;if(!readOnly.value)emit('choose',selectedId.value);detail.value=null;members.value={items:[],total:0};loadSelected()})
 watch(asOf,()=>{memberPage.value=1;loadList();loadSelected()})
 watch(memberPage,loadSelected)
+useKeys(peerKeys(step=>{const next=neighbour(visible.value.map(p=>p.id),selectedId.value,step);if(next)selectedId.value=next}))
 onMounted(async()=>{await loadList();if(props.initialPeerId)await loadSelected()})
 watch(()=>props.bootstrap,()=>{loadList();loadSelected()})
 function open(kind,item={}) {

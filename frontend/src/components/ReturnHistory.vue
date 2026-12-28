@@ -8,6 +8,7 @@ import { ANNUALISED, auditReturn, overOneYear } from '../returnAudit.js'
 import { ownFundGaps, shortNames, thresholdBasis, thresholdValues } from '../insights.js'
 import { sortFunds } from '../sorting.js'
 import { useMenus } from '../menus.js'
+import { useKeys } from '../keys.js'
 import HistoryChart from './HistoryChart.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
@@ -240,6 +241,7 @@ function startingFunds(){
   return (own.value?[own.value]:leaders.slice(0,3)).map(f=>f.id)
 }
 onMounted(async()=>{try{saved.value=(await api('/anchor-dates')).filter(a=>!a.archived)}catch(e){error.value=e.message}run()})
+useKeys({g:()=>{basis.value=basis.value==='gross'?'net':'gross'},e:()=>{if(result.value&&!busy.value&&!exporting.value)exportExcel()}})
 onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
 </script>
 

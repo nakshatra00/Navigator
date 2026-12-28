@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, formatDate, queryString } from '../api.js'
 import { historyRows, pointRows } from '../navDownload.js'
 import { ANNUALISED, overOneYear } from '../returnAudit.js'
+import { neighbour, peerKeys, useKeys } from '../keys.js'
 import { day as dateCell, fileName, saveCsv, saveExcel } from '../xlsx.js'
 
 const props=defineProps({bootstrap:Object,initialPeerId:Number})
@@ -66,6 +67,7 @@ async function save(kind){
     else await saveExcel([{name:point?'Point to point':'Daily history',rows,heads:point?1:3,left:1,filter:point},...(point?[{name:'Details',rows:[['NAV point to point',null],['Start date',dateCell(d.start)],['End date',dateCell(d.end)],['NAVs used','Latest published in the seven days up to each date'],['Annualised return',ANNUALISED]]}]:[])],name)
   }catch(e){fail(e)}finally{saving.value=false}
 }
+useKeys({...peerKeys(step=>{const next=neighbour(peers.value.map(p=>p.id),peerId.value,step);if(next&&next!==peerId.value){peerId.value=next;loadPeer()}}),e:()=>{if(data.value&&!busy.value&&!saving.value)save('xlsx')}})
 onMounted(async()=>{
   try{
     peers.value=(await api(`/peers?as_of=${props.bootstrap.today}`)).filter(p=>!p.archived&&!p.category_archived&&!p.subcategory_archived)
@@ -83,7 +85,7 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(searchTimer);request++;searchR
   <div v-if="error" class="error-banner" role="alert">{{ error }}</div>
   <div class="layout">
     <section class="box funds" aria-label="Funds">
-      <label class="stack">Peer set<select v-model="peerId" @change="loadPeer"><option v-for="p in peers" :key="p.id" :value="p.id" :data-note="`${p.member_count} fund${p.member_count===1?'':'s'}`">{{ p.name }}</option></select></label>
+      <label class="stack">Peer set<select v-model="peerId" data-peers @change="loadPeer"><option v-for="p in peers" :key="p.id" :value="p.id" :data-note="`${p.member_count} fund${p.member_count===1?'':'s'}`">{{ p.name }}</option></select></label>
       <div class="add"><input v-model="search" type="search" placeholder="Add any fund by name or AMFI code" aria-label="Add any fund by name or AMFI code" @keydown.esc="search=''" />
         <div v-if="search.trim().length>1" class="found"><p v-if="searching||!found">Searching…</p><p v-else-if="!found.items.length">No fund matches.</p><template v-else><button v-for="item in found.items" :key="item.id" type="button" @click="add(item)"><span>{{ item.name }}</span><small>{{ on.includes(item.id)?'Added':item.nav_date?`NAV to ${formatDate(item.nav_date)}`:'No NAV' }}</small></button><p v-if="found.total>found.items.length">{{ found.total-found.items.length }} more. Type more of the name.</p></template></div></div>
       <label class="fund every"><input v-model="all" type="checkbox" :indeterminate="on.length>0&&!all" /><strong>All funds</strong><small>{{ chosen.length }} of {{ funds.length }}</small></label>
