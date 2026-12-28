@@ -11,7 +11,7 @@ from navdb import core, workspace
 from navdb.amfi_link import relink
 from navdb.amfi_load import open_store
 from navdb.api import create_app
-from navdb.transfer import CURRENT, adopt, backup, counts, export
+from navdb.transfer import AMFI_TABLES, adopt, backup, counts
 from test_amfi_store import CODE, HEAD, Store, iso, workbook
 
 
@@ -109,17 +109,6 @@ class Workspace(Store):
         self.conn.rollback(); self.assertEqual(self.one('SELECT count(*) FROM source_file'), before)
         self.assertEqual(self.add(('nav', 'late.txt', self.nav(days=range(120, 125))))['nav_added'], 20)
 
-    def test_office_copy_holds_both_databases(self):
-        self.earlier('12'); (self.root / 'data/raw').mkdir()
-        for name in ('n.txt', 'b.txt', 'ter_01-2024.xlsx'):
-            (self.root / name).rename(self.root / 'data/raw' / name); self.conn.execute("UPDATE source_file SET path='data/raw/'||path WHERE path=?", (name,))
-        self.conn.commit()
-        for name in ('office.mjs', 'package.json', 'requirements-lock.txt', 'navdb.ps1', 'README.md', 'README-CMD.md', '.gitignore'): (self.root / name).write_text('x')
-        export(self.root)
-        copy = next((self.root / 'reports').glob('NAV-Office-*'))
-        self.assertEqual(json.loads((copy / 'transfer.json').read_text())['counts']['workspace.sqlite']['peer_set_memberships'], 2)
-        self.assertFalse((copy / 'data/nav.sqlite').exists())
-
     def test_shared_saved_work_only_starts_a_folder_without_its_own(self):
         self.earlier('12'); self.open().close()
         clone = self.root / 'clone'; (clone / 'data').mkdir(parents=True); backup(self.root / 'data/amfi.sqlite', clone / 'data/amfi.sqlite')
@@ -137,7 +126,7 @@ class Workspace(Store):
             backup(self.root / 'data/amfi.sqlite', root / 'data/amfi.sqlite')
             backup(self.root / 'data/workspace.sqlite', root / 'data/workspace-from-other-pc.sqlite')
             with closing(sqlite3.connect(root / 'data/workspace-from-other-pc.sqlite')) as db: db.execute("UPDATE peer_sets SET name='Other PC'"); db.commit()
-            with closing(sqlite3.connect(root / 'data/amfi.sqlite')) as db: (root / 'server.json').write_text(json.dumps(counts(db, CURRENT['amfi.sqlite'][0])))
+            with closing(sqlite3.connect(root / 'data/amfi.sqlite')) as db: (root / 'server.json').write_text(json.dumps(counts(db, AMFI_TABLES)))
             return root
         old = self.root / 'old'; (old / 'data').mkdir(parents=True); (old / 'data/nav.sqlite').write_bytes((self.root / 'data/nav.sqlite').read_bytes())
         first = package('first'); names, _ = adopt(first, old)

@@ -1,10 +1,10 @@
-# NAVigator on a Windows office laptop
+# Sharing NAVigator in the office
 
-To rebuild the database from AMFI's own files instead of copying it, see [Recreate the database](RECREATE-DATABASE.md).
+To install and start it, follow the [README](README.md).
 
-## Copy it from GitHub and run it
+## A ready package with nothing to install
 
-The `database` branch of this private repository holds everything in one download: the app, AMFI's data, Python and Node. Nothing has to be installed except Git, on the PC that downloads. It needs 64-bit Windows and about 4 GB free. Paste these into Command Prompt (`cmd`), one block at a time.
+The `database` branch of this private repository holds everything in one download: the app, AMFI's data, Python and Node. Nothing has to be installed except Git, on the PC that downloads. It needs 64-bit Windows and about 4 GB free. A package made before 28 December 2026 uses port 8081 instead of 9090. Paste these into Command Prompt (`cmd`), one block at a time.
 
 **1. Download**, on a PC with internet. Git may ask you to sign in to GitHub.
 
@@ -48,22 +48,9 @@ curl -I http://SERVER:9090/
 
 **5. Update the data later.** With internet, click **Update Latest** on Data Update. Without it, use the update button described under Updating data. There is no need to download from GitHub again for new data. For a new version of the app, repeat all steps with a new download folder name, and give the present folder in step 3.
 
-## First setup
+## Sharing it
 
-1. Copy the **entire NAV-Office folder** onto the laptop's local drive. Keep the original as a backup. The databases total about 2 GB. The source ZIP does not contain your data.
-2. Use 64-bit **Python 3.12** and **Node.js 22.12+ with npm**. Open the folder containing `package.json` in File Explorer, type `cmd` in the address bar and press Enter. Check `python --version` and `npm --version`.
-3. Run `npm run setup` once. The transfer includes the built website and Windows Python packages under `reports/office-wheels`. Setup creates a local environment, checks SQLite integrity, compares NAV, TER and peer counts, and verifies archived report hashes. Wait for **Setup complete**. If the copy fails verification, copy the original transfer again into a fresh folder.
-
-## Daily use
-
-Run these from the same project folder. Keep both windows open while colleagues use the site.
-
-| Window | Command | What it does |
-| --- | --- | --- |
-| First | `npm run backend` | Starts the database API on the laptop at port 9000. |
-| Second | `npm run serve` | Starts the shared website on port 9090 and prints the addresses. |
-| Instead of both | `npm run start` | Starts the backend and the website in one window. |
-| Optional third | `npm run update` | Runs the same AMFI download as **Update Latest**. |
+Keep both windows open while colleagues use the site.
 
 Open [Data Update](http://127.0.0.1:9090/#updates) on the laptop. Share the printed address matching the laptop's office network adapter, for example `http://192.168.1.20:9090/#updates`. Localhost works only on the host laptop. Check the address again after changing networks.
 
@@ -79,7 +66,7 @@ While the backend runs, open <http://127.0.0.1:9000/docs> on the same computer. 
 - If the server has no internet, open Data Update at the office address on a Windows PC that has internet, and click **Save the update button**. Double-click the saved **Update NAVigator** file whenever you want new data. It downloads from AMFI and updates the server, using only Command Prompt and the `curl` that comes with Windows. Save it again if the server's address changes.
 - To update by hand, use the AMFI links on the page. **Direct file** already covers the dates needed; **AMFI website** opens AMFI's own page, where you choose them yourself. Save the files, then drop them all into the upload box together: NAV, TER and scheme list files are recognised from their contents, up to 64 MB each. If one file is wrong, nothing is loaded. Values already held are skipped, and TER names that cannot be matched are listed under Data quality.
 - **Complete to** is the last day for which at least 90% as many values were published as on the busiest day of the past month. It stays on the last business day over weekends and holidays, and comparisons open on it. Some funds can be newer or older. Check the last ten runs on the page and the JSON reports in `reports/manual_updates`. **Refresh** in the header reloads data without downloading from AMFI.
-- An update always reaches back to the newest date held, so missed weeks fill in on their own. To fetch particular dates again, run `set PYTHONPATH=src` and then `.venv\\Scripts\\python.exe -m navdb update --start 2026-11-01 --end 2026-11-30`. Use at most 90 days per run.
+- An update always reaches back to the newest date held, so missed weeks fill in on their own. To fetch particular dates again, run `set PYTHONPATH=src` and then `python -m navdb update --start 2026-11-01 --end 2026-11-30`. Use at most 90 days per run.
 - Only one update runs at once. If a crash leaves a lock, stop both windows, confirm no update command is active, then delete `data/manual_update.lock` and `data/amfi.lock` before restarting.
 
 ## A server without internet
@@ -90,6 +77,6 @@ Run `npm run server` on a PC that has the current data. It makes a `NAVigator-Se
 2. Close the earlier NAVigator on the server, then double-click **1 Set up NAVigator** and give it the earlier folder. Peer sets, snapshots and anchor dates are copied from there; the earlier folder is only read, so it stays as the backup.
 3. Double-click **2 Start NAVigator** and keep its window open. It prints the addresses to share.
 
-## Moving again or making a backup
+## Backup
 
-After updates finish, run `npm run transfer`. Wait for **Ready to copy** and use the new folder in `reports`. Allow at least 7 GB of free space for the current dataset. The transfer includes source reports, peer sets and the built frontend. Keep it private. Repeat the first setup on the destination before making changes.
+Close NAVigator, then copy `amfi.sqlite` and `workspace.sqlite` from the `data` folder, with any matching `-wal` file that is not 0 KB. `workspace.sqlite` is the one that cannot be downloaded again.

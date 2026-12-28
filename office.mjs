@@ -1,37 +1,24 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { hostname, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 
 process.chdir(import.meta.dirname)
 const mode = process.argv[2]
-const python = process.env.NAVDB_PYTHON || (process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python')
+const venv = process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python'
+const python = process.env.NAVDB_PYTHON || (existsSync(venv) ? venv : 'python')
 function run(command, args, cwd = '.') {
   const child = spawnSync(command, args, {cwd, stdio:'inherit', env:{...process.env, PYTHONPATH:join(process.cwd(),'src'), PYTHONUTF8:'1'}})
-  if (child.error) console.error(child.error.message, 'See README-CMD.md for setup.')
+  if (child.error) console.error(child.error.message, 'See README.md.')
   if (child.status !== 0) process.exit(child.status || 1)
 }
 
-if (!['setup','database'].includes(mode) && !existsSync('data/amfi.sqlite') && !existsSync('data/nav.sqlite')) {
-  console.error('Missing data/amfi.sqlite. Run python download_database.py, or copy the office transfer folder.')
+if (!existsSync('data/amfi.sqlite') && !existsSync('data/nav.sqlite')) {
+  console.error('There is no data in this folder yet. Copy data\\amfi.sqlite from another PC, or run: python download_database.py')
   process.exit(1)
 }
-const needsCheck = existsSync('transfer.json') && !existsSync('data/transfer-verified')
-if (needsCheck && ['backend','serve','update'].includes(mode)) {
-  console.error('Run npm run setup first to verify the transferred data.')
-  process.exit(1)
-}
-if (mode === 'setup') {
-  if (!existsSync(python)) run(process.env.NAVDB_SETUP_PYTHON || 'python', ['-m','venv','.venv'])
-  const offline = existsSync('reports/office-wheels') ? ['--no-index','--find-links','reports/office-wheels'] : []
-  run(python, ['-m','pip','install',...offline,'-r','requirements-lock.txt'])
-  if (needsCheck) {
-    run(python, ['-m','navdb.transfer','verify'])
-    writeFileSync('data/transfer-verified', new Date().toISOString())
-  }
-  console.log('Setup complete. Next: python download_database.py if this folder has no data yet, otherwise npm run start.')
-} else if (mode === 'serve' || mode === 'start') {
+if (mode === 'serve' || mode === 'start') {
   if (mode === 'start') {
     if (existsSync('server.json') && !existsSync('data/workspace.sqlite')) { console.error('Run "1 Set up NAVigator" first.'); process.exit(1) }
     const answers = () => fetch('http://127.0.0.1:9000/api/security-token').then(r => r.ok, () => false)
@@ -42,14 +29,19 @@ if (mode === 'setup') {
     process.on('exit', () => backend.kill())
     while (!await answers()) await new Promise(done => setTimeout(done, 500))
   }
-  if (existsSync('frontend/node_modules/vite/bin/vite.js')) {
-    run(process.execPath, ['node_modules/vite/bin/vite.js','build'], 'frontend')
+  const vite = 'frontend/node_modules/vite/bin/vite.js'
+  // A fresh clone has neither the website nor what builds it, so the first run fetches that with npm.
+  if (!existsSync(vite) && !existsSync('frontend/dist/index.html') && process.env.npm_execpath) {
+    console.log('First run: installing what the website needs. This needs internet and is done once.')
+    run(process.execPath, [process.env.npm_execpath,'install','--no-package-lock','--no-audit','--no-fund'], 'frontend')
   }
+  if (existsSync(vite)) run(process.execPath, ['node_modules/vite/bin/vite.js','build'], 'frontend')
   if (!existsSync('frontend/dist/index.html')) throw Error('Missing frontend build. Run npm --prefix frontend install first.')
-  await fetch('http://127.0.0.1:9000/api/security-token').catch(() => {
-    console.error('Start npm run backend in another terminal first.')
-    process.exit(1)
-  })
+  const ready = () => fetch('http://127.0.0.1:9000/api/security-token').then(r => r.ok, () => false)
+  if (!await ready()) {
+    console.log('Waiting for the backend. Start it in another window: python -m uvicorn main:app --port 9000')
+    while (!await ready()) await new Promise(done => setTimeout(done, 1000))
+  }
   const privateIP = ip => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
   const hosts = new Set(['localhost:9090','127.0.0.1:9090',hostname().toLowerCase() + ':9090'])
   for (const item of Object.values(networkInterfaces()).flat()) {
@@ -74,7 +66,7 @@ if (mode === 'setup') {
     })
     upstream.on('error', () => {
       if (!res.headersSent) res.writeHead(502,{'Content-Type':'application/json'})
-      res.end(JSON.stringify({error:'Backend unavailable. Start npm run backend.'}))
+      res.end(JSON.stringify({error:'Backend unavailable. Start it with: python -m uvicorn main:app --port 9000'}))
     })
     req.pipe(upstream)
   })
@@ -87,9 +79,5 @@ if (mode === 'setup') {
 } else if (mode === 'server') {
   if (existsSync('frontend/node_modules/vite/bin/vite.js')) run(process.execPath, ['node_modules/vite/bin/vite.js','build'], 'frontend')
   run(python,['-m','navdb.transfer','server',process.execPath])
-} else if (mode === 'transfer' || mode === 'verify') {
-  run(python,['-m','navdb.transfer',mode])
-} else if (mode === 'backend' || mode === 'update') {
-  run(python,['-m','navdb',...(mode === 'backend' ? ['serve','--port','9000'] : ['update'])])
 } else throw Error('Unknown office command')
 

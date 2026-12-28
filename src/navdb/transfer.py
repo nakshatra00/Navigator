@@ -1,5 +1,4 @@
-"""Build a self-contained office folder without copying a live WAL database."""
-import hashlib
+"""Build a folder that runs on a server without internet, and set it up there."""
 import json
 import os
 import shutil
@@ -13,14 +12,7 @@ from .core import DEFAULT_ROOT
 from .workspace import connect
 
 
-# database: (tables to count, table of archived source files)
-CURRENT = {'amfi.sqlite': (('nav', 'ter', 'scheme', 'series'), 'source_file'),
-           'workspace.sqlite': (('peer_sets', 'peer_set_memberships', 'comparison_snapshots', 'anchor_dates'), None)}
-EARLIER = {'nav.sqlite': (('nav_observations', 'expense_disclosures', 'peer_sets', 'peer_set_memberships'), 'source_documents')}
-
-
-def databases(root):
-    return CURRENT if (root / 'data/amfi.sqlite').exists() else EARLIER
+AMFI_TABLES = ('nav', 'ter', 'scheme', 'series')     # counted to check that a copied folder is complete
 
 
 def read_only(path):
@@ -29,42 +21,6 @@ def read_only(path):
 
 def counts(db, tables):
     return {table: db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables}
-
-
-def verify(root):
-    manifest = json.loads((root / 'transfer.json').read_text())
-    for file, (tables, sources) in databases(root).items():
-        with read_only(root / 'data' / file) as db:
-            if counts(db, tables) != manifest['counts'].get(file) or db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
-                raise ValueError(f'Verification failed for {file}. Copy the folder again.')
-            for name, digest in db.execute(f'SELECT path,sha256 FROM {sources}') if sources else ():
-                with (root / name).open('rb') as stream:
-                    if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
-                        raise ValueError(f'Source verification failed for {name}')
-    print('Verified', manifest['counts'], flush=True)
-
-
-def export(root):
-    target = root / 'reports' / datetime.now().strftime('NAV-Office-%Y%m%d-%H%M%S')
-    print(target, flush=True)
-    (target / 'data').mkdir(parents=True)
-    manifest = {'counts': {}}
-    if databases(root) is CURRENT: connect(root).close()       # makes workspace.sqlite if the app has not been opened yet
-    for file, (tables, _) in databases(root).items():
-        with read_only(root / 'data' / file) as src, closing(sqlite3.connect(target / 'data' / file)) as dst:
-            src.execute('BEGIN')
-            manifest['counts'][file] = counts(src, tables)
-            src.backup(dst, pages=2048)
-    (target / 'transfer.json').write_text(json.dumps(manifest, indent=2))
-    shutil.copytree(root / 'data/raw', target / 'data/raw')
-    for folder in ('src', 'frontend', 'tests', 'reports/manual_updates', 'reports/office-wheels'):
-        if (root / folder).exists():
-            shutil.copytree(root / folder, target / folder,
-                            ignore=shutil.ignore_patterns('node_modules', '.pnpm-store', '__pycache__', '.vite', '.env*'))
-    for name in ('office.mjs', 'package.json', 'requirements-lock.txt', 'navdb.ps1', 'README.md', 'README-CMD.md', '.gitignore'):
-        shutil.copy2(root / name, target / name)
-    verify(target)
-    print('Ready to copy:', target)
 
 
 SETUP = r'''@echo off
@@ -101,7 +57,7 @@ def server(root, node):
     connect(root).close()
     backup(root / 'data/amfi.sqlite', target / 'data/amfi.sqlite')
     backup(root / 'data/workspace.sqlite', target / 'data/workspace-from-other-pc.sqlite')
-    with read_only(target / 'data/amfi.sqlite') as db: (target / 'server.json').write_text(json.dumps(counts(db, CURRENT['amfi.sqlite'][0])))
+    with read_only(target / 'data/amfi.sqlite') as db: (target / 'server.json').write_text(json.dumps(counts(db, AMFI_TABLES)))
     skip = shutil.ignore_patterns('__pycache__', 'site-packages', 'test', 'idlelib', 'tkinter', 'turtledemo', 'ensurepip', '_tkinter*', 'tcl*', 'tk8*')
     python = target / 'runtime/python'
     python.mkdir(parents=True)
@@ -125,7 +81,7 @@ def adopt(root, old=None):
     path = root / 'data/workspace.sqlite'
     if path.exists(): raise ValueError('This folder is already set up. Start it with "2 Start NAVigator".')
     with read_only(root / 'data/amfi.sqlite') as db:
-        if counts(db, CURRENT['amfi.sqlite'][0]) != json.loads((root / 'server.json').read_text()) or db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+        if counts(db, AMFI_TABLES) != json.loads((root / 'server.json').read_text()) or db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
             raise ValueError('The AMFI data did not copy completely. Copy this folder again.')
     current, earlier = (old / 'data/workspace.sqlite', old / 'data/nav.sqlite') if old else (root / 'data/workspace-from-other-pc.sqlite', None)
     try:
@@ -158,12 +114,9 @@ def setup(root):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['verify']:
-        verify(DEFAULT_ROOT)
-    elif sys.argv[1:] == ['setup']:
+    if sys.argv[1:] == ['setup']:
         try: setup(DEFAULT_ROOT)
         except (ValueError, OSError, sqlite3.Error) as error: sys.exit(f'\nNot set up: {error}')
     elif sys.argv[1:2] == ['server']:
         server(DEFAULT_ROOT, sys.argv[2])
-    else:
-        export(DEFAULT_ROOT)
+    else: sys.exit('Use npm run server.')

@@ -24,9 +24,8 @@ Dates are written `YYYY-MM-DD`. Find a fund's id with **Search funds** and a pee
 
 | Command | What it starts |
 | --- | --- |
-| `npm run start` | Backend and frontend together |
-| `npm run backend` | Only this backend, on port 9000 |
-| `npm run serve` | Only the frontend, on port 9090, once the backend is running |
+| `python -m uvicorn main:app --port 9000` | This backend |
+| `npm run serve` | The frontend, on port 9090, once the backend is running |
 
 This page opens only on the computer that runs the backend: http://127.0.0.1:9000/docs'''
 TAGS = {'Funds and NAV': 'Funds, their NAV history and how current each one is.',

@@ -14,7 +14,7 @@ cd NAVigator
 
 ## 2. Build the database
 
-This needs only Python 3.11 or newer. Nothing else is installed.
+If another PC already has the data, copy it instead as described in [Bring the data](README.md#2-bring-the-data). Otherwise build it. This needs only Python 3.11 or newer. Nothing else is installed.
 
 ```bat
 python download_database.py
@@ -26,15 +26,7 @@ AMFI's files now leave Direct, Regular and the option out of many older funds' n
 
 ## 3. Start NAVigator
 
-This also needs 64-bit **Python 3.12** and **Node.js 22.12 or newer**. The first two commands are needed once.
-
-```bat
-npm run setup
-npm --prefix frontend install --no-package-lock
-npm run start
-```
-
-Keep the window open. It prints the addresses to use. Afterwards, **Update Latest** on the Data Update page keeps the data current.
+Follow [Install once and Run it](README.md#3-install-once): one `pip install`, then `uvicorn` for the backend and `npm run serve` for the frontend. Afterwards, **Update Latest** on the Data Update page keeps the data current.
 
 ## Peer sets, snapshots and anchor dates
 
@@ -53,7 +45,7 @@ To make another folder use the newer copy, run `git pull` there, close NAVigator
 
 ## A server without internet
 
-It cannot download from AMFI. Copy the ready package from the `database` branch as described in [Copy it from GitHub and run it](README-CMD.md#copy-it-from-github-and-run-it), or make a fresh one on a PC where steps 1 to 3 are done:
+It cannot download from AMFI. Copy the ready package from the `database` branch as described in [A ready package with nothing to install](README-CMD.md#a-ready-package-with-nothing-to-install), or make a fresh one on a PC where steps 1 to 3 are done:
 
 ```bat
 npm run server

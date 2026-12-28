@@ -113,7 +113,7 @@ def reports(conn, root):
     md += ['', '## Verification', ''] + [f'- {name}: {"PASS" if ok else "FAIL"}' for name, ok in validation['checks'].items()]
     md += ['', '## Coverage limits', ''] + [f'- {text}' for text in result['limitations']]
     (directory / 'coverage.md').write_text('\n'.join(md) + '\n', encoding='utf-8')
-    readme = root / 'README.md'
+    readme = root / 'docs/DATA-NOTES.md'
     if readme.exists():
         text = readme.read_text(encoding='utf-8')
         begin, finish = '<!-- BEGIN ACTUAL RESULTS -->', '<!-- END ACTUAL RESULTS -->'
