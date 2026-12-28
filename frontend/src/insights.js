@@ -17,6 +17,12 @@ export function ownFundGaps(period,basis){
   return [['q1','q1'],['q2','median'],['q3','q3']].map(([key,field])=>({key,value:period[`${prefix}gap_to_${field}_pp`]??null}))
     .filter(gap=>gap.key==='q1'||(gap.value!=null&&gap.value<=-0.005))
 }
+// The quartile a fund is in: the first cutoff it reaches. None without a return, or in a set too small for cutoffs.
+export function quartile(period,basis){
+  const prefix=basis==='gross'?'gross_':'',gaps=['q1','median','q3'].map(field=>period?.[`${prefix}gap_to_${field}_pp`])
+  if(gaps.some(gap=>gap==null))return null
+  return gaps.findIndex(gap=>gap>=0)+1||4
+}
 // Funds are named by their fund house, unless two in the list share one.
 export function shortNames(funds,amcs){
   const house=f=>(amcs[f.id]||'').replace(/ Mutual Fund$/i,'')
