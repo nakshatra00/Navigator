@@ -155,7 +155,7 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.base = Workspace(); self.base.setUp(); self.addCleanup(self.base.doCleanups); self.addCleanup(self.base.tearDown)
         self.base.earlier('12'); self.root = self.base.root
-        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.root)), base_url='http://127.0.0.1:8001')
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(self.root)), base_url='http://127.0.0.1:9000')
         self.addAsyncCleanup(self.client.aclose)
         self.client.headers['x-navdb-token'] = (await self.client.get('/api/security-token')).json()['csrf_token']
 

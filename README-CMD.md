@@ -40,10 +40,10 @@ It asks for the NAVigator folder used on that computer until now. Paste its path
 ".\2 Start NAVigator.cmd"
 ```
 
-To check from another PC that it can reach the server, run this there with the server's name or address. `HTTP/1.1 200 OK` means it can. If it cannot connect while NAVigator is running, ask IT to allow incoming TCP port 8081 on the server from office PCs only.
+To check from another PC that it can reach the server, run this there with the server's name or address. `HTTP/1.1 200 OK` means it can. If it cannot connect while NAVigator is running, ask IT to allow incoming TCP port 9090 on the server from office PCs only.
 
 ```bat
-curl -I http://SERVER:8081/
+curl -I http://SERVER:9090/
 ```
 
 **5. Update the data later.** With internet, click **Update Latest** on Data Update. Without it, use the update button described under Updating data. There is no need to download from GitHub again for new data. For a new version of the app, repeat all steps with a new download folder name, and give the present folder in step 3.
@@ -60,18 +60,18 @@ Run these from the same project folder. Keep both windows open while colleagues 
 
 | Window | Command | What it does |
 | --- | --- | --- |
-| First | `npm run backend` | Starts the database API on the laptop at port 8001. |
-| Second | `npm run serve` | Starts the shared website on port 8081 and prints the addresses. |
+| First | `npm run backend` | Starts the database API on the laptop at port 9000. |
+| Second | `npm run serve` | Starts the shared website on port 9090 and prints the addresses. |
 | Instead of both | `npm run start` | Starts the backend and the website in one window. |
 | Optional third | `npm run update` | Runs the same AMFI download as **Update Latest**. |
 
-Open [Data Update](http://127.0.0.1:8081/#updates) on the laptop. Share the printed address matching the laptop's office network adapter, for example `http://192.168.1.20:8081/#updates`. Localhost works only on the host laptop. Check the address again after changing networks.
+Open [Data Update](http://127.0.0.1:9090/#updates) on the laptop. Share the printed address matching the laptop's office network adapter, for example `http://192.168.1.20:9090/#updates`. Localhost works only on the host laptop. Check the address again after changing networks.
 
-Everyone who can reach this site can modify shared data without a login. Use only on a trusted office network. Keep the laptop awake. If colleagues cannot connect, check that both windows are running and that office policy allows inbound TCP 8081 from colleague devices. Do not expose the port to the internet. For laptop-only use, set `set NAVDB_LOCAL_ONLY=1` before starting the second window. Press Ctrl+C in each window after updates finish to stop.
+Everyone who can reach this site can modify shared data without a login. Use only on a trusted office network. Keep the laptop awake. If colleagues cannot connect, check that both windows are running and that office policy allows inbound TCP 9090 from colleague devices. Do not expose the port to the internet. For laptop-only use, set `set NAVDB_LOCAL_ONLY=1` before starting the second window. Press Ctrl+C in each window after updates finish to stop.
 
 ## API page
 
-While the backend runs, open <http://127.0.0.1:8001/docs> on the same computer. It lists every call with an example. Open one, click **Try it out**, then **Execute**. Calls marked **changes data** act on the real data at once. The page works without internet and does not open from other computers.
+While the backend runs, open <http://127.0.0.1:9000/docs> on the same computer. It lists every call with an example. Open one, click **Try it out**, then **Execute**. Calls marked **changes data** act on the real data at once. The page works without internet and does not open from other computers.
 
 ## Updating data
 

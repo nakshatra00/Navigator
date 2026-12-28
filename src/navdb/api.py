@@ -47,7 +47,7 @@ class SavedAnchor(BaseModel):
     archived: bool = False
 
 
-def create_app(root: Path = DEFAULT_ROOT, port: int = 8001):
+def create_app(root: Path = DEFAULT_ROOT, port: int = 9000):
     app=FastAPI(docs_url=None,redoc_url=None)
     app.state.root=Path(root); app.state.token=secrets.token_urlsafe(32)
 
@@ -60,7 +60,7 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 8001):
             return JSONResponse({'error':'The API page opens only on the computer that runs the backend.'},status_code=403)
         if request.method not in ('GET','HEAD','OPTIONS'):
             origin=request.headers.get('origin')
-            origins={f'http://{h}' for h in allowed}|{'http://127.0.0.1:8081','http://localhost:8081'}
+            origins={f'http://{h}' for h in allowed}|{'http://127.0.0.1:9090','http://localhost:9090'}
             if origin and origin not in origins:
                 return JSONResponse({'error':'Cross-origin writes are not allowed.'},status_code=403)
             if not secrets.compare_digest(request.headers.get('x-navdb-token',''),app.state.token):
@@ -306,7 +306,7 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 8001):
     return app
 
 
-def serve(root=DEFAULT_ROOT,port=8001):
+def serve(root=DEFAULT_ROOT,port=9000):
     import uvicorn
     print(f'Backend: http://127.0.0.1:{port}  API page: http://127.0.0.1:{port}/docs',flush=True)
     uvicorn.run(create_app(root,port),host='127.0.0.1',port=port,log_level='warning')

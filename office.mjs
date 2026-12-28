@@ -34,9 +34,9 @@ if (mode === 'setup') {
 } else if (mode === 'serve' || mode === 'start') {
   if (mode === 'start') {
     if (existsSync('server.json') && !existsSync('data/workspace.sqlite')) { console.error('Run "1 Set up NAVigator" first.'); process.exit(1) }
-    const answers = () => fetch('http://127.0.0.1:8001/api/security-token').then(r => r.ok, () => false)
+    const answers = () => fetch('http://127.0.0.1:9000/api/security-token').then(r => r.ok, () => false)
     if (await answers()) { console.error('Another NAVigator is already running on this computer. Close its windows first.'); process.exit(1) }
-    const backend = spawn(python, ['-m','navdb','serve','--port','8001'], {stdio:'inherit', env:{...process.env, PYTHONPATH:join(process.cwd(),'src'), PYTHONUTF8:'1'}})
+    const backend = spawn(python, ['-m','navdb','serve','--port','9000'], {stdio:'inherit', env:{...process.env, PYTHONPATH:join(process.cwd(),'src'), PYTHONUTF8:'1'}})
     backend.on('error', error => { console.error(error.message); process.exit(1) })
     backend.on('exit', () => { console.error('NAVigator stopped.'); process.exit(1) })
     process.on('exit', () => backend.kill())
@@ -46,14 +46,14 @@ if (mode === 'setup') {
     run(process.execPath, ['node_modules/vite/bin/vite.js','build'], 'frontend')
   }
   if (!existsSync('frontend/dist/index.html')) throw Error('Missing frontend build. Run npm --prefix frontend install first.')
-  await fetch('http://127.0.0.1:8001/api/security-token').catch(() => {
+  await fetch('http://127.0.0.1:9000/api/security-token').catch(() => {
     console.error('Start npm run backend in another terminal first.')
     process.exit(1)
   })
   const privateIP = ip => /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)
-  const hosts = new Set(['localhost:8081','127.0.0.1:8081',hostname().toLowerCase() + ':8081'])
+  const hosts = new Set(['localhost:9090','127.0.0.1:9090',hostname().toLowerCase() + ':9090'])
   for (const item of Object.values(networkInterfaces()).flat()) {
-    if (item.family === 'IPv4' && privateIP(item.address)) hosts.add(item.address + ':8081')
+    if (item.family === 'IPv4' && privateIP(item.address)) hosts.add(item.address + ':9090')
   }
   // Only proxy the built application. Never expose the Vite development server.
   const server = createServer((req,res) => {
@@ -63,12 +63,12 @@ if (mode === 'setup') {
       res.writeHead(403).end()
       return
     }
-    const headers = {host:'127.0.0.1:8001','x-shared-site':'1'}
+    const headers = {host:'127.0.0.1:9000','x-shared-site':'1'}
     for (const key of ['content-type','content-length','x-navdb-token','x-files','accept']) {
       if (req.headers[key]) headers[key] = req.headers[key]
     }
-    if (origin) headers.origin = 'http://127.0.0.1:8001'
-    const upstream = request({hostname:'127.0.0.1',port:8001,path:req.url,method:req.method,headers}, response => {
+    if (origin) headers.origin = 'http://127.0.0.1:9000'
+    const upstream = request({hostname:'127.0.0.1',port:9000,path:req.url,method:req.method,headers}, response => {
       res.writeHead(response.statusCode,response.headers)
       response.pipe(res)
     })
@@ -79,7 +79,7 @@ if (mode === 'setup') {
     req.pipe(upstream)
   })
   server.on('error', error => { console.error(error.message); process.exit(1) })
-  server.listen(8081,process.env.NAVDB_LOCAL_ONLY ? '127.0.0.1' : '0.0.0.0', () => {
+  server.listen(9090,process.env.NAVDB_LOCAL_ONLY ? '127.0.0.1' : '0.0.0.0', () => {
     for (const host of hosts) {
       if (!process.env.NAVDB_LOCAL_ONLY || host.startsWith('127.')) console.log('NAVigator  http://' + host + '/#updates')
     }
@@ -90,6 +90,6 @@ if (mode === 'setup') {
 } else if (mode === 'transfer' || mode === 'verify') {
   run(python,['-m','navdb.transfer',mode])
 } else if (mode === 'backend' || mode === 'update') {
-  run(python,['-m','navdb',...(mode === 'backend' ? ['serve','--port','8001'] : ['update'])])
+  run(python,['-m','navdb',...(mode === 'backend' ? ['serve','--port','9000'] : ['update'])])
 } else throw Error('Unknown office command')
 

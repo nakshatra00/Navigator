@@ -31,7 +31,7 @@ def parser():
     c = commands.add_parser('update', help='Manually fetch fresh AMFI NAV and TER data')
     c.add_argument('--start', help='First date, YYYY-MM-DD; defaults to a 14-calendar-day lookback')
     c.add_argument('--end', help='Last date, YYYY-MM-DD; defaults to today in India')
-    c = commands.add_parser('serve'); c.add_argument('--port', type=int, default=8001)
+    c = commands.add_parser('serve'); c.add_argument('--port', type=int, default=9000)
     c = commands.add_parser('category-add'); c.add_argument('name')
     c = commands.add_parser('subcategory-add'); c.add_argument('category_id', type=int); c.add_argument('name')
     c = commands.add_parser('classify'); c.add_argument('fund_id', type=int); c.add_argument('subcategory_id', type=int); c.add_argument('--observed', required=True)
