@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from .core import now
 
-VERSION = 'compounded-over-one-year-ter-gross-ranked-quartiles-v6'
+VERSION = 'compounded-over-one-year-daily-ter-gross-ranked-quartiles-v7'
 CARRIED = 'A disclosed rate was carried forward for more than seven days; check for missing source reports.'
 REDEFINED = 'The published TER definition changed during this period.'
 
@@ -145,6 +145,11 @@ def annualise(ratio, elapsed, compound):
     return ((ratio**(365/elapsed) if compound else 1+(ratio-1)*365/elapsed)-1)*100
 
 
+def before_ter(ratio, average_ter, elapsed):
+    """End NAV / start NAV had no TER been taken. TER leaves the NAV a little every day, so it compounds."""
+    return ratio*math.exp(average_ter*elapsed/36500)
+
+
 def calculate(conn, fund_ids, end_date, anchors, lookup=None):
     parse_day(end_date)
     if not isinstance(fund_ids,list) or not 1<=len(fund_ids)<=200 or len(set(fund_ids))!=len(fund_ids):
@@ -183,17 +188,19 @@ def calculate(conn, fund_ids, end_date, anchors, lookup=None):
                 if elapsed<=0: result['unavailable_reason']='NAV dates do not span a positive period.'
                 else:
                     try:
-                        value=annualise(end_nav['nav_scaled']/start_nav['nav_scaled'],elapsed,compound[anchor['anchor_date']])
+                        ratio=end_nav['nav_scaled']/start_nav['nav_scaled']
+                        value=annualise(ratio,elapsed,compound[anchor['anchor_date']])
                         if not math.isfinite(value): raise OverflowError()
                         result['annualised_return_pct']=value
-                        result['period_return_pct']=((end_nav['nav_scaled']/start_nav['nav_scaled'])-1)*100
+                        result['period_return_pct']=(ratio-1)*100
                         if lookup: avg,coverage,reason=lookup.ter(fund_id,start_nav['valuation_date'],end_nav['valuation_date'])
                         else:
                             if expenses is None: expenses=ter_history(conn,fund_id,end_nav['valuation_date'])
                             avg,coverage,reason=average_ter(conn,fund_id,start_nav['valuation_date'],end_nav['valuation_date'],preloaded=expenses)
+                        gross=before_ter(ratio,avg,elapsed) if avg is not None else None
                         result.update(average_ter_pct=avg,ter_coverage=coverage,ter_unavailable_reason=reason,
-                                      estimated_gross_return_pct=value+avg if avg is not None else None,
-                                      estimated_gross_period_return_pct=result['period_return_pct']+avg*elapsed/365 if avg is not None else None)
+                                      estimated_gross_return_pct=annualise(gross,elapsed,compound[anchor['anchor_date']]) if avg is not None else None,
+                                      estimated_gross_period_return_pct=(gross-1)*100 if avg is not None else None)
                     except (OverflowError,ValueError): result['unavailable_reason']='Annualised value is outside the supported range.'
             periods.append(result)
         output.append({'fund_id':fund_id,'fund_name':fund['name'],'series_id':series['id'] if series else None,
@@ -201,10 +208,9 @@ def calculate(conn, fund_ids, end_date, anchors, lookup=None):
     return {'end_date':end_date,'anchors':checked,'funds':output,'calculation_version':VERSION}
 
 
-def compare(conn, peer_id, end_date, anchors, membership_as_of=None, lookup=None, ranking_basis='annualised', sign=True):
-    if ranking_basis not in ('annualised', 'period'): raise ValueError('Invalid ranking return basis.')
-    net_field='period_return_pct' if ranking_basis=='period' else 'annualised_return_pct'
-    gross_field='estimated_gross_period_return_pct' if ranking_basis=='period' else 'estimated_gross_return_pct'
+def compare(conn, peer_id, end_date, anchors, membership_as_of=None, lookup=None, sign=True):
+    # Annualised even over 1Y: funds' own NAV dates can differ, and an extra day of return must not win a rank.
+    net_field,gross_field='annualised_return_pct','estimated_gross_return_pct'
     peer=conn.execute('SELECT id,name FROM peer_sets WHERE id=?',(peer_id,)).fetchone()
     if not peer: raise ValueError('Peer set not found.')
     member_date=parse_day(membership_as_of).isoformat() if membership_as_of is not None else end_date
@@ -212,7 +218,6 @@ def compare(conn, peer_id, end_date, anchors, membership_as_of=None, lookup=None
         WHERE peer_set_id=? AND valid_from<=? AND (valid_to IS NULL OR valid_to>?) ORDER BY fund_id''',(peer_id,member_date,member_date)).fetchall()
     if not members: raise ValueError('No peer-set members are active on the selected membership date. Choose a different membership date or use a fixed peer set.')
     result=calculate(conn,[m['fund_id'] for m in members],end_date,anchors,lookup=lookup)
-    if ranking_basis=='period': result['ranking_return_basis']='period'
     result['peer_set']={'id':peer['id'],'name':peer['name']}
     if membership_as_of is not None: result['membership_as_of']=member_date
     result['memberships']=[dict(m) for m in members]
@@ -355,7 +360,7 @@ def peer_timeseries(conn, peer_id, anchor_date, start_date, end_date, membership
         if not has_members:
             days.append({'date':day,'requested_start_date':requested_anchor,'funds':[],'net_eligible_funds':0,'gross_eligible_funds':0,'net_thresholds':None,'gross_thresholds':None})
             continue
-        result=compare(conn,peer_id,day,[{'key':'1D' if rolling_period=='1D' else 'ROLLING' if rolling_period else 'ANCHOR','anchor_date':requested_anchor}],membership_as_of=member_date,lookup=lookup,ranking_basis='period' if rolling_period=='1Y' else 'annualised',sign=False)
+        result=compare(conn,peer_id,day,[{'key':'1D' if rolling_period=='1D' else 'ROLLING' if rolling_period else 'ANCHOR','anchor_date':requested_anchor}],membership_as_of=member_date,lookup=lookup,sign=False)
         records=[]
         for fund in result['funds']:
             funds[fund['fund_id']]={'id':fund['fund_id'],'name':fund['fund_name'],'amfi_code':fund['amfi_code']}
@@ -372,8 +377,7 @@ def peer_timeseries(conn, peer_id, anchor_date, start_date, end_date, membership
                      'net_thresholds':result['thresholds'][0],'gross_thresholds':result['gross_thresholds'][0]})
     return {'peer_set':dict(peer),'anchor_date':anchor_date,'start_date':start_date,'end_date':end_date,
             'funds':list(funds.values()),'days':days,'calculation_version':VERSION,'membership_as_of':member_date,
-            'rolling_period':rolling_period,'rolling_days':rolling_days if rolling_period=='CUSTOM' else None,
-            'ranking_return_basis':'period' if rolling_period=='1Y' else 'annualised'}
+            'rolling_period':rolling_period,'rolling_days':rolling_days if rolling_period=='CUSTOM' else None}
 
 
 def save_snapshot(conn, peer_id, end_date, anchors, expected_signature=None, membership_as_of=None):

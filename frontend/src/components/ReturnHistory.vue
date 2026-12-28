@@ -4,8 +4,9 @@ import { api, formatDate, queryString } from '../api.js'
 import { PRESETS } from '../anchorSelection.js'
 import { downloadRows } from '../csv.js'
 import { code as amfi, day as dateCell, fileName, percent, points, saveExcel } from '../xlsx.js'
-import { ANNUALISED, auditReturn, overOneYear } from '../returnAudit.js'
+import { ANNUALISED, GROSS, auditReturn, overOneYear } from '../returnAudit.js'
 import { ownFundGaps, shortNames, thresholdBasis, thresholdValues } from '../insights.js'
+import { onNavDay, returnField, summarise } from '../rolling.js'
 import { sortFunds } from '../sorting.js'
 import { useMenus } from '../menus.js'
 import { useKeys } from '../keys.js'
@@ -13,6 +14,7 @@ import HistoryChart from './HistoryChart.vue'
 import Icon from './Icon.vue'
 import Modal from './Modal.vue'
 import RangeBar from './RangeBar.vue'
+import RollingDownload from './RollingDownload.vue'
 
 const props=defineProps({peerId:Number,bootstrap:Object})
 const emit=defineEmits(['managePeer'])
@@ -31,7 +33,7 @@ const start=ref('FYTD'),customStart=ref(''),saved=ref([])
 const oldest=ref('') // The earliest day asked for, when five years are not enough.
 const membership=ref('today'),membershipDate=ref(today)
 const result=ref(null),busy=ref(false),error=ref(''),progress=ref('')
-const selected=ref([]),lines=ref(['q1','median']),zero=ref(false),focus=ref(null),amcs=ref({}),tableOpen=ref(false),inspection=ref(null)
+const selected=ref([]),lines=ref(['q1','median']),zero=ref(false),focus=ref(null),amcs=ref({}),tableOpen=ref(false),inspection=ref(null),downloading=ref(false)
 
 const oneYear=computed(()=>result.value?.rolling_period==='1Y')
 const daily=computed(()=>result.value?.mode==='daily')
@@ -39,17 +41,16 @@ const daily=computed(()=>result.value?.mode==='daily')
 const measureOf=ref({daily:'period',since:'period',rolling:'annual'})
 const view=computed(()=>result.value?.mode||'rolling')
 const measures=computed(()=>[
-  ...(oneYear.value?[['annual','1-year return']]:daily.value?[['period','Daily change'],['annual','Annualised daily change']]:[['annual','Annualised return'],['period','Actual period return']]),
+  ...(oneYear.value?[['annual','1-year return (365 days)'],['period','Actual return']]:daily.value?[['period','Daily change'],['annual','Annualised daily change']]:[['annual','Annualised return'],['period','Actual period return']]),
   ['rank','Rank'],...[['q1',1],['median',2],['q3',3],['q4',4]].map(([key,n])=>[key,`Gap to Q${n}${daily.value?' (annualised)':''}`]),['ter','Average TER']])
 const measure=computed({
-  get:()=>{const m=measureOf.value[view.value];return oneYear.value&&m==='period'?'annual':m},
+  get:()=>measureOf.value[view.value],
   set:v=>{measureOf.value[view.value]=v},
 })
 const kind=computed(()=>measure.value==='rank'?'rank':/^(q\d|median)$/.test(measure.value)?'gap':'percent')
 const field=computed(()=>{
   const gross=basis.value==='gross',m=measure.value
-  if(m==='annual'&&!oneYear.value)return gross?'estimated_gross_return_pct':'annualised_return_pct'
-  if(m==='annual'||m==='period')return gross?'estimated_gross_period_return_pct':'period_return_pct'
+  if(m==='annual'||m==='period')return returnField(basis.value,m==='period')
   if(m==='rank')return gross?'gross_rank':'rank'
   if(m==='ter')return 'average_ter_pct'
   return `${gross?'gross_':''}gap_to_${m}_pp`
@@ -109,7 +110,7 @@ watch(selected,ids=>{
 const color=fund=>isOwn(fund)?'#870e25':palette[slots.value[fund.id]]||spare
 const all=computed({get:()=>selected.value.length===funds.value.length,set:on=>{selected.value=on?funds.value.map(f=>f.id):[]}})
 
-const lineSource=computed(()=>thresholdBasis(field.value,oneYear.value))
+const lineSource=computed(()=>thresholdBasis(field.value))
 const quartiles=[['q1','Q1','6 4'],['median','Q2','2 4'],['q3','Q3','9 3 2 3']]
 const cutoffAt=(day,key)=>day?.[lineSource.value]?.[key]
 const series=computed(()=>[
@@ -122,12 +123,17 @@ const ownNow=computed(()=>own.value&&last.value?.byId[own.value.id])
 // Daily gaps are annualised, so they would not match the change beside them.
 const ownGaps=computed(()=>daily.value?[]:ownFundGaps(ownNow.value,basis.value))
 const eligible=computed(()=>last.value?.[basis.value==='gross'?'gross_thresholds':'net_thresholds']?.eligible_funds)
+// Days on which your fund published a NAV. The others repeat the last one.
+const ownDays=computed(()=>records.value.filter(d=>onNavDay(d,d.byId[own.value?.id])))
 const aboveQ1=computed(()=>{
-  const gaps=records.value.map(d=>d.byId[own.value?.id]?.[`${basis.value==='gross'?'gross_':''}gap_to_q1_pp`]).filter(v=>v!=null)
+  const gaps=ownDays.value.map(d=>d.byId[own.value?.id]?.[`${basis.value==='gross'?'gross_':''}gap_to_q1_pp`]).filter(v=>v!=null)
   return gaps.length?{days:gaps.filter(v=>v>=0).length,of:gaps.length}:null
 })
-const averageRank=computed(()=>{const r=records.value.map(d=>d.byId[own.value?.id]?.[basis.value==='gross'?'gross_rank':'rank']).filter(v=>v!=null);return r.length?(r.reduce((a,b)=>a+b,0)/r.length).toFixed(1):null})
-const ownReturn=computed(()=>{const gross=basis.value==='gross',r=ownNow.value;return oneYear.value||daily.value?r?.[gross?'estimated_gross_period_return_pct':'period_return_pct']:r?.[gross?'estimated_gross_return_pct':'annualised_return_pct']})
+const averageRank=computed(()=>{const r=ownDays.value.map(d=>d.byId[own.value?.id]?.[basis.value==='gross'?'gross_rank':'rank']).filter(v=>v!=null);return r.length?(r.reduce((a,b)=>a+b,0)/r.length).toFixed(1):null})
+const ownReturn=computed(()=>ownNow.value?.[returnField(basis.value,daily.value)])
+// Every fund's rolling returns over the dates shown. It follows the chart when that shows actual returns.
+const summaryActual=computed(()=>measure.value==='period')
+const summary=computed(()=>result.value?.mode!=='rolling'?[]:sortFunds(result.value.funds.map(f=>({...f,...summarise(records.value,f.id,returnField(basis.value,summaryActual.value))})),f=>f.average,'desc'))
 const viewName=computed(()=>{
   const r=result.value
   return !r?'':r.mode==='daily'?'Daily change':r.mode==='rolling'?`Rolling ${r.rolling_period==='CUSTOM'?`${r.rolling_days} days`:r.rolling_period}`:`Since ${formatDate(r.anchor_date)}`
@@ -143,13 +149,13 @@ const inspect=computed(()=>{
   if(!day||!fund)return null
   const record=day.byId[fund.id]
   const compound=overOneYear(day.requested_start_date,day.date)
-  return {day,fund,record,compound,check:auditReturn(record,{periodOnly:oneYear.value,compound}),gap:gapWorking(day,record)}
+  return {day,fund,record,compound,check:auditReturn(record,{compound}),gap:gapWorking(day,record)}
 })
 const precise=v=>v==null||!Number.isFinite(v)?'—':`${v.toFixed(4)}%`
 function gapWorking(day,record){
   if(kind.value!=='gap'||!record)return null
   const gross=basis.value==='gross',t=day[gross?'gross_thresholds':'net_thresholds'],key=measure.value
-  const value=record[oneYear.value?(gross?'estimated_gross_period_return_pct':'period_return_pct'):(gross?'estimated_gross_return_pct':'annualised_return_pct')]
+  const value=record[returnField(basis.value,false)]
   const cut=t?.[key],rank=t?.cutoff_ranks?.[key]
   return value==null||cut==null?null:`${precise(value)} − ${key==='median'?'Q2':key.toUpperCase()} rank ${rank} (${precise(cut)}) = ${shown(record[field.value])} pp`
 }
@@ -173,7 +179,7 @@ async function exportExcel(){
     ...records.value.map(d=>[dateCell(d.date),...(moving?[dateCell(d.requested_start_date)]:[]),...list.map(f=>cell(d.byId[f.id]?.[field.value])),...cuts.map(q=>percent(d[source]?.[q[0]]))])]
   const what=measure.value==='ter'?measureName.value:`${measureName.value}, ${basis.value==='gross'?'estimated gross':'net'}`
   const about=[['Returns history',null],['Peer set',r.peer_set.name],['View',viewName.value],['Shown',what],['From',dateCell(dates.value[0])],['To',dateCell(dates.value.at(-1))],
-    ['Funds compared',r.membership_as_of?dateCell(r.membership_as_of):'Peer set on each date'],['Annualised',oneYear.value?'Not used: rolling 1Y is the actual return over the year':ANNUALISED],['Estimated gross','Net return plus the average TER over the period'],['Gaps','In percentage points'],['NAVs used','Latest published in the seven days up to each date']]
+    ['Funds compared',r.membership_as_of?dateCell(r.membership_as_of):'Peer set on each date'],['Annualised',ANNUALISED],['Estimated gross',GROSS],['Gaps','In percentage points'],['NAVs used','Latest published in the seven days up to each date']]
   exporting.value=true;error.value=''
   try{await saveExcel([{name:'Returns history',rows,heads:2,left:moving?2:1},{name:'Details',rows:about,heads:1}],fileName(r.peer_set.name,viewName.value,measureName.value,dates.value[0],'to',dates.value.at(-1)))}
   catch(e){error.value=e.message}finally{exporting.value=false}
@@ -252,7 +258,8 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
       <span v-if="result" class="quiet">{{ result.funds.length }} funds · Direct, Growth</span>
       <span v-if="memberNote" class="note-pill">{{ memberNote }}</span>
       <div class="tools">
-        <button type="button" class="excel" title="Every fund, for the dates on the chart" :disabled="!result||busy||exporting" @click="exportExcel"><Icon name="download" :size="15" />Export to Excel</button>
+        <button type="button" class="excel" title="What the chart shows, for every fund" :disabled="!result||busy||exporting" @click="exportExcel"><Icon name="download" :size="15" />Export to Excel</button>
+        <button v-if="mode==='rolling'" type="button" class="excel" title="Several rolling periods in one Excel file" :disabled="!result||busy" @click="downloading=true"><Icon name="download" :size="15" />Download rolling returns</button>
         <div class="switch" role="group" aria-label="Net or gross returns"><button v-for="b in ['net','gross']" :key="b" type="button" :aria-pressed="basis===b" @click="basis=b">{{ b==='net'?'Net':'Gross' }}</button></div>
         <details class="menu"><summary>More</summary><div>
           <label class="stack">Funds to compare<select v-model="membership"><option value="today">Today’s peer set</option><option value="historical">Peer set on each date</option><option value="custom">Peer set on another date</option></select></label>
@@ -275,10 +282,10 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
       <section v-if="own" class="own" aria-label="Your fund">
         <div><small>Your fund · {{ viewName }} · {{ formatDate(last?.date) }}</small><strong>{{ own.name }}</strong><small v-if="ownNow?.unavailable_reason">{{ ownNow.unavailable_reason }}</small></div>
         <div><small>Rank</small><strong>{{ shown(ownNow?.[basis==='gross'?'gross_rank':'rank'],'rank') }} <em v-if="eligible">of {{ eligible }}</em></strong></div>
-        <div><small>{{ basis==='gross'?'Gross':'Net' }} {{ oneYear?'return':daily?'change':'annualised' }}</small><strong>{{ shown(ownReturn,'percent') }}</strong></div>
+        <div><small>{{ basis==='gross'?'Gross':'Net' }} {{ oneYear?'return, 365 days':daily?'change':'annualised' }}</small><strong>{{ shown(ownReturn,'percent') }}</strong></div>
         <div v-for="gap in ownGaps" :key="gap.key"><small>Gap to {{ gap.key.toUpperCase() }}</small><strong :class="tone(gap.value)">{{ shown(gap.value,'gap') }}<em v-if="gap.value!=null"> pp</em></strong></div>
         <div v-if="averageRank" class="split"><small>Average rank</small><strong>{{ averageRank }} <em>in this time frame</em></strong></div>
-        <div v-if="aboveQ1"><small>At or above Q1</small><strong>{{ aboveQ1.days }} <em>of {{ aboveQ1.of }} days</em></strong></div>
+        <div v-if="aboveQ1"><small>At or above Q1</small><strong>{{ aboveQ1.days }} <em>of {{ aboveQ1.of }} NAV dates</em></strong></div>
       </section>
       <p v-if="emptyCount" class="data-note">The peer set had no funds on {{ emptyCount }} of {{ records.length }} days. They are shaded on the chart.</p>
       <div class="card">
@@ -293,6 +300,12 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
           <div v-if="lineSource" class="quartiles"><label v-for="[key,label,dash] in quartiles" :key="key"><input v-model="lines" type="checkbox" :value="key" /><span>{{ label }}</span><svg width="26" height="4" aria-hidden="true"><line x2="26" y1="2" y2="2" stroke="#566174" stroke-width="2" :stroke-dasharray="dash" /></svg><b>{{ shown(cutoffAt(last,key)) }}</b></label></div>
         </aside>
       </div>
+      <section v-if="summary.length" class="daily summary" aria-label="Rolling return summary"><h2>{{ viewName }} summary <span>{{ basis==='gross'?'Estimated gross':'Net' }}, {{ summaryActual?'actual return':'annualised' }} · {{ formatDate(dates[0]) }} to {{ formatDate(dates.at(-1)) }}</span></h2>
+        <div class="daily-scroll" tabindex="0" role="region" aria-label="Rolling return summary table"><table>
+          <thead><tr><th scope="col">Fund</th><th scope="col">Average</th><th scope="col">Lowest</th><th scope="col">Highest</th><th scope="col">Negative returns</th><th scope="col">NAV dates counted</th></tr></thead>
+          <tbody><tr v-for="f in summary" :key="f.id"><th scope="row" :title="f.name" :class="{mine:isOwn(f)}">{{ names[f.id] }}</th><td v-for="key in ['average','low','high','negative']" :key="key" :class="{mine:isOwn(f)}">{{ shown(f[key],'percent') }}</td><td :class="{mine:isOwn(f)}">{{ f.count||0 }}</td></tr></tbody>
+        </table></div>
+      </section>
       <details class="daily" :open="tableOpen" @toggle="tableOpen=$event.target.open"><summary>Daily table <span>{{ records.length }} days, newest first</span></summary>
         <div v-if="tableOpen&&shownFunds.length" class="daily-scroll" tabindex="0" role="region" aria-label="Daily table"><table>
           <thead><tr><th scope="col">Date</th><th v-if="result.mode==='rolling'" scope="col">Counted from</th><th v-for="fund in shownFunds" :key="fund.id" scope="col" :title="fund.name" :class="{mine:isOwn(fund)}">{{ names[fund.id] }}</th></tr></thead>
@@ -300,7 +313,7 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
         </table></div>
         <p v-else-if="tableOpen">Choose a fund to see its values.</p>
       </details>
-      <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Each day uses the latest NAV published in the seven days up to it, so weekends and holidays repeat the last value. Open the daily table and click any number to see its NAV dates and working.</p><p>Drag either end of the strip under the chart to change the dates, or its middle to move them. Your fund’s average rank and days at or above Q1 follow the dates shown. The grey area runs from the lowest to the highest fund each day.</p><p><b>Rolling</b> moves the start date with each day. <b>Since a date</b> keeps one start date. <b>Daily change</b> compares each fund’s last two published NAVs.</p><p>Rolling 1Y shows the actual return over the year, not annualised, and ranks funds on it. Every other view ranks funds on the annualised return.</p><p><b>Annualised return.</b> {{ ANNUALISED }}</p><p>Estimated gross return adds the calendar-weighted average TER.</p><p>Ranks and the Q1, Q2 and Q3 lines use every fund in the peer set, including those not on the chart. Funds are listed by their value on the last date. Missing data is shown as —.</p></details>
+      <details class="method"><summary>How this is calculated</summary><p>Direct plan, Growth option. Each day uses the latest NAV published in the seven days up to it, so weekends and holidays repeat the last value. Open the daily table and click any number to see its NAV dates and working.</p><p>Drag either end of the strip under the chart to change the dates, or its middle to move them. Your fund’s average rank, its days at or above Q1 and the summary follow the dates shown. They count only days on which the fund published a NAV. The grey area runs from the lowest to the highest fund each day.</p><p><b>Rolling</b> moves the start date with each day. <b>Since a date</b> keeps one start date. <b>Daily change</b> compares each fund’s last two published NAVs.</p><p>Funds are ranked on the annualised return in every view. For rolling 1Y that is the return scaled to 365 days, so a fund whose NAVs are a day or two further apart gains nothing. Choose <b>Actual return</b> to see it unscaled.</p><p><b>Annualised return.</b> {{ ANNUALISED }}</p><p><b>Estimated gross.</b> {{ GROSS }}</p><p>Ranks and the Q1, Q2 and Q3 lines use every fund in the peer set, including those not on the chart. Funds are listed by their value on the last date. Missing data is shown as —.</p></details>
     </div>
     <Modal v-if="inspect" :title="inspect.fund.name" :subtitle="`${viewName} · ${formatDate(inspect.day.date)}`" @close="inspection=null"><div class="comparison-detail">
       <p><b>{{ measureName }}:</b> {{ shown(inspect.record?.[field]) }}{{ kind==='gap'?' pp':'' }}</p>
@@ -308,14 +321,15 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
       <template v-if="inspect.check.status!=='unavailable'">
         <p><b>Actual NAVs:</b> {{ formatDate(inspect.record.start_nav_date) }} ({{ inspect.record.start_nav_value }}) → {{ formatDate(inspect.record.end_nav_date) }} ({{ inspect.record.end_nav_value }}) · {{ inspect.check.elapsed }} days</p>
         <p><b>Net period:</b> (end NAV ÷ start NAV − 1) × 100 = {{ precise(inspect.check.period) }}</p>
-        <p v-if="!oneYear"><b>Net annualised:</b> <template v-if="inspect.compound">((end NAV ÷ start NAV) ^ (365 ÷ {{ inspect.check.elapsed }} days) − 1) × 100</template><template v-else>{{ precise(inspect.check.period) }} × 365 ÷ {{ inspect.check.elapsed }} days</template> = {{ precise(inspect.check.annualised) }}</p>
-        <template v-if="inspect.check.grossStatus!=='unavailable'"><p><b>Calendar-weighted TER:</b> {{ precise(inspect.record.average_ter_pct) }}</p><p v-if="!oneYear"><b>Estimated gross annualised:</b> {{ precise(inspect.check.annualised) }} + {{ precise(inspect.record.average_ter_pct) }} = {{ precise(inspect.check.grossAnnual) }}</p><p><b>Estimated gross period:</b> {{ precise(inspect.check.period) }} + {{ precise(inspect.record.average_ter_pct) }} × {{ inspect.check.elapsed }} ÷ 365 = {{ precise(inspect.check.grossPeriod) }}</p></template>
+        <p><b>Net annualised:</b> <template v-if="inspect.compound">((end NAV ÷ start NAV) ^ (365 ÷ {{ inspect.check.elapsed }} days) − 1) × 100</template><template v-else>{{ precise(inspect.check.period) }} × 365 ÷ {{ inspect.check.elapsed }} days</template> = {{ precise(inspect.check.annualised) }}</p>
+        <template v-if="inspect.check.grossStatus!=='unavailable'"><p><b>Calendar-weighted TER:</b> {{ precise(inspect.record.average_ter_pct) }}</p><p><b>Estimated gross period:</b> (end NAV ÷ start NAV × e ^ ({{ precise(inspect.record.average_ter_pct) }} × {{ inspect.check.elapsed }} ÷ 365) − 1) × 100 = {{ precise(inspect.check.grossPeriod) }}</p><p><b>Estimated gross annualised:</b> the same way as net = {{ precise(inspect.check.grossAnnual) }}</p></template>
         <p v-if="inspect.gap"><b>Quartile gap:</b> {{ inspect.gap }}</p>
         <p v-if="[inspect.check.status,inspect.check.grossStatus].includes('mismatch')" class="detail-warning">This working does not match the calculated result.</p>
       </template>
       <p v-for="warning in [inspect.check.reason,inspect.record?.ter_unavailable_reason,...(inspect.record?.ter_warnings||[])].filter(Boolean)" :key="warning" class="detail-warning">{{ warning }}</p>
       <p class="detail-note">Values are rounded for display.</p>
     </div></Modal>
+    <RollingDownload v-if="downloading" :peer-id="peerId" :peer-name="result.peer_set.name" :basis="basis" :from="dates[0]" :to="dates.at(-1)" :latest="latest" :earliest="EARLIEST" :members="result.membership_as_of||''" :is-own="isOwn" @close="downloading=false" />
   </section>
 </template>
 <style scoped src="./returns.css"></style>
@@ -354,6 +368,7 @@ aside input { flex:none; margin:0 }
 .daily > summary { padding:12px 18px; cursor:pointer; color:var(--wine); font-weight:600; font-size:15px }
 .daily > summary span { margin-left:8px; font-weight:400; font-size:14px; color:var(--subtle) }
 .daily > p { padding:0 18px 14px; color:var(--subtle) }
+.summary h2 { margin:0; padding:12px 18px; color:var(--wine); font-size:15px } .summary h2 span { margin-left:8px; font-weight:400; font-size:14px; color:var(--subtle) }
 .daily-scroll { max-height:520px; overflow:auto; border-top:1px solid var(--line) }
 .daily table { width:100%; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums }
 .daily :is(td,th) { height:36px; padding:0 18px; text-align:right; border-bottom:1px solid #eef0f2; font-weight:400; font-size:14px; white-space:nowrap; color:var(--ink); background:white }

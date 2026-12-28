@@ -5,9 +5,9 @@ export function freshness(date,reference,limit=7){
   if(!Number.isFinite(days)||days<0)return {label:'Unknown',state:'missing'}
   return {label:days>limit?`${days} days old`:'Reported',state:days>limit?'stale':'current',days}
 }
-export function thresholdBasis(metric,oneYear){
-  if(metric===(oneYear?'period_return_pct':'annualised_return_pct'))return 'net_thresholds'
-  if(metric===(oneYear?'estimated_gross_period_return_pct':'estimated_gross_return_pct'))return 'gross_thresholds'
+export function thresholdBasis(metric){
+  if(metric==='annualised_return_pct')return 'net_thresholds'
+  if(metric==='estimated_gross_return_pct')return 'gross_thresholds'
   return null
 }
 // The gap to Q1 is always shown for your fund; Q2 and Q3 only when it is below them.

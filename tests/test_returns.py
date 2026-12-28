@@ -123,27 +123,26 @@ class ReturnsTests(unittest.TestCase):
         self.assertEqual((p['start_nav']['valuation_date'],p['end_nav']['valuation_date']),('2026-11-27','2026-11-30'))
         self.assertAlmostEqual(p['period_return_pct'],1)
         self.assertAlmostEqual(p['annualised_return_pct'],365/3)
-        self.assertAlmostEqual(p['estimated_gross_return_pct'],365/3+0.5)
+        self.assertAlmostEqual(p['estimated_gross_return_pct'],(1.01*math.exp(.005*3/365)-1)*365/3*100)
         rolling=peer_timeseries(self.conn,self.peer,None,'2026-11-30','2026-11-30','2026-11-30','1D')
         self.assertAlmostEqual(rolling['days'][0]['funds'][0]['annualised_return_pct'],365/3)
 
-    def test_one_year_rolling_ranks_actual_period_not_annualised(self):
+    def test_one_year_rolling_ranks_on_365_days_not_actual_period(self):
         self.conn.execute("INSERT INTO nav_observations VALUES(1,'2025-11-14',1000000000,'10',1,1)")
         self.conn.execute("INSERT INTO nav_observations VALUES(2,'2025-11-13',1000000000,'10',1,1)")
         self.conn.execute("UPDATE nav_observations SET nav_scaled=1100100000,raw_value='11.001' WHERE series_id=2 AND valuation_date='2026-11-13'")
         self.add_ter(1,'2025-11-14',0);self.add_ter(2,'2025-11-13',0)
         self.conn.commit()
         data=peer_timeseries(self.conn,self.peer,None,'2026-11-16','2026-11-16','2026-11-16','1Y')
-        self.assertEqual(data['ranking_return_basis'],'period')
         day=data['days'][0];first,second=day['funds']
         self.assertAlmostEqual(first['period_return_pct'],10)
         self.assertGreater(first['annualised_return_pct'],second['annualised_return_pct'])
         self.assertGreater(second['period_return_pct'],first['period_return_pct'])
-        self.assertEqual((first['rank'],second['rank']),(2,1))
-        self.assertEqual((first['gross_rank'],second['gross_rank']),(2,1))
-        self.assertAlmostEqual(day['net_thresholds']['q1'],second['period_return_pct'])
-        self.assertAlmostEqual(first['gap_to_q1_pp'],first['period_return_pct']-second['period_return_pct'])
-        self.assertAlmostEqual(first['gross_gap_to_q1_pp'],first['estimated_gross_period_return_pct']-second['estimated_gross_period_return_pct'])
+        self.assertEqual((first['rank'],second['rank']),(1,2))
+        self.assertEqual((first['gross_rank'],second['gross_rank']),(1,2))
+        self.assertAlmostEqual(day['net_thresholds']['q1'],first['annualised_return_pct'])
+        self.assertAlmostEqual(second['gap_to_q1_pp'],second['annualised_return_pct']-first['annualised_return_pct'])
+        self.assertAlmostEqual(second['gross_gap_to_q1_pp'],second['estimated_gross_return_pct']-first['estimated_gross_return_pct'])
         annual=compare(self.conn,self.peer,'2026-11-16',[{'key':'ANCHOR','anchor_date':'2025-11-16'}],membership_as_of='2026-11-16')
         self.assertEqual([f['periods'][0]['rank'] for f in annual['funds']],[1,2])
 
@@ -222,6 +221,16 @@ class ReturnsTests(unittest.TestCase):
         rolling=peer_timeseries(self.conn,self.peer,None,'2026-11-13','2026-11-15','2026-11-15','CUSTOM',400)
         self.assertEqual(rolling['calculation_version'],VERSION)
 
+    def test_gross_puts_back_ter_taken_from_the_nav_every_day(self):
+        # A portfolio that earns 40% in 2,191 days, with 1% a year taken from the NAV each day.
+        days=2191;end=round(5*1.4*(1-.01/365)**days*100000000)
+        self.conn.execute("INSERT INTO nav_observations VALUES(1,'2020-11-13',500000000,'5',1,1)")
+        self.conn.execute("UPDATE nav_observations SET nav_scaled=? WHERE series_id=1 AND valuation_date='2026-11-13'",(end,))
+        self.add_ter(1,'2020-11-13',100000000);self.conn.commit()
+        p=calculate(self.conn,[1],'2026-11-13',[{'key':'long','anchor_date':'2020-11-13'}])['funds'][0]['periods'][0]
+        self.assertAlmostEqual(p['estimated_gross_period_return_pct'],40,places=3)
+        self.assertAlmostEqual(p['estimated_gross_return_pct'],(1.4**(365/days)-1)*100,places=3)
+
     def add_ter(self, fund, day, rate, suffix=''):
         self.conn.execute('''INSERT INTO expense_disclosures(plan_id,scope,observation_date,reference_basis,frequency,
             definition_version,total_ter_scaled,total_raw,source_id,source_row,raw_json,fingerprint)
@@ -269,8 +278,9 @@ class ReturnsTests(unittest.TestCase):
         anchors=[{'key':'FYTD','anchor_date':'2026-03-31'}]
         result=compare(self.conn,self.peer,'2026-11-15',anchors)
         period=result['funds'][0]['periods'][0]
-        self.assertAlmostEqual(period['estimated_gross_return_pct'],period['annualised_return_pct']+1)
-        self.assertAlmostEqual(period['estimated_gross_period_return_pct'],period['period_return_pct']+227/365)
+        gross=(1+period['period_return_pct']/100)*math.exp(.01*227/365)
+        self.assertAlmostEqual(period['estimated_gross_period_return_pct'],(gross-1)*100)
+        self.assertAlmostEqual(period['estimated_gross_return_pct'],(gross-1)*36500/227)
         self.assertEqual(result['gross_thresholds'][0]['eligible_funds'],2)
         lowest=min(f['periods'][0]['estimated_gross_return_pct'] for f in result['funds'])
         self.assertEqual(result['gross_thresholds'][0]['q4'],lowest)
