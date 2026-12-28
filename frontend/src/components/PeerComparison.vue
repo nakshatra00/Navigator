@@ -355,7 +355,7 @@ td:not(.rank) .cell { padding-right:14px }
 .cell[data-days]::before { content:attr(data-days); font-size:11px; color:var(--bronze); margin-right:6px }
 .fund small { color:#994109; background:var(--ivory); border-radius:4px; padding:2px 7px; margin-left:6px; font-size:12px }
 .main { font-weight:600 }
-tr:not(.mine):has(.fund .cell:focus-visible) > * { background:#f3e9eb }
+tr:has(.fund .cell:focus-visible) > * { background:#f3e9eb }
 .keys { float:right; margin:12px 0 0; font-size:13px; color:#ffe1df } .keys kbd { display:inline-block; min-width:20px; margin:0 2px 0 0; padding:1px 5px; border:1px solid #ffffff52; border-radius:4px; text-align:center; font:inherit; font-size:12px } .keys kbd:is(:nth-of-type(3),:nth-of-type(5),:nth-of-type(6),:nth-of-type(9)) { margin-left:12px }
 @media(hover:none) { .keys { display:none } }
 
@@ -363,15 +363,11 @@ tr:not(.mine):has(.fund .cell:focus-visible) > * { background:#f3e9eb }
 .in-q2 { --shade:#f8fcf1; --deep:#e6f3cf }
 .in-q3 { --shade:#fffaf0; --deep:#fdebc8 }
 .in-q4 { --shade:#fef5f4; --deep:#fbd9d6 }
-/* Our fund is a solid wine row. With all periods shown its figures keep their quartile, in a stronger shade. */
-.single .mine > *,.all .mine .fund { background:var(--wine); color:white; border-bottom-color:var(--wine) }
-.mine > * { height:46px; font-weight:700 }
-.all .mine td { background:var(--deep,white); border-block:2px solid var(--wine) }
-.mine > :first-child { box-shadow:inset 5px 0 var(--gold) }
-.single .mine .up { color:#b9f0cb } .single .mine .down { color:#ffc9c4 }
-.single .mine .cell[data-days]::before { color:var(--gold) }
-.single .mine .cell:hover,.all .mine .fund .cell:hover { background:#ffffff26; color:inherit }
-.mine .cell:focus-visible { outline-color:var(--gold) }
+/* Our fund keeps its cream row. With all periods shown, its figures show their quartile. */
+.mine > * { background:#fff7e6; font-weight:600 }
+.all .mine .fund { background:#fff7e6 }
+.all .mine td { background:var(--shade,#fff7e6) }
+.mine > :first-child { box-shadow:inset 4px 0 var(--gold-edge) }
 tbody tr:not(.mine,[class*=in-q]):hover > * { background:var(--shade,#fafafb) }
 tr[class*=in-q]:not(.mine):hover > * { background:color-mix(in srgb,var(--shade),var(--deep) 45%) }
 @media(max-width:600px) {
