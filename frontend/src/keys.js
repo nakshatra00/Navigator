@@ -2,7 +2,7 @@ import { onMounted, onUnmounted } from 'vue'
 // What the help window lists. The keys themselves are handled where they act.
 export const SHORTCUTS=[
   ['Anywhere',[[['1','to','6'],'Open a page, in the order of the top bar'],[['Shift','↑','↓'],'Previous or next peer set'],[['/'],'Go to the search box'],[['?'],'Show these keys']]],
-  ['Returns and Returns history',[[['←','→'],'Change the period on Returns'],[['↑','↓'],'Move through the funds on Returns'],[['Enter'],'Open the chosen fund'],[['G'],'Switch between net and gross'],[['E'],'Export to Excel, also on Download NAV']]],
+  ['Returns and Returns history',[[['←','→'],'Change the period on Returns'],[['↑','↓'],'Move through the funds on Returns'],[['Enter'],'Open the chosen fund'],[['G'],'Switch between net and gross'],[['E'],'Export to Excel, also on Download NAV'],[['Right-click'],'Two numbers on Returns, for the difference']]],
   ['Landing page',[[['Enter'],'Open Returns']]]]
 // The name of a key press, such as "g", "Enter" or "Shift+ArrowUp". Empty when Ctrl, Alt or the Windows key is held.
 export function keyName(event){
