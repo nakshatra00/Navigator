@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .core import DEFAULT_ROOT, audit, now
-from .returns import calculate, compare, parse_day, period_anchors, peer_timeseries, save_snapshot
+from .returns import calculate, compare, parse_day, period_anchors, peer_timeseries, rolling_grid, save_snapshot
 from .nav_download import nav_history, point_to_point
 from .web import APIError, attachment, bootstrap, export_data, fund_detail, funds, integer, mutate, peer_detail, peers, rows, taxonomy
 
@@ -265,6 +265,16 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 9000):
             conn.execute('BEGIN')
             return peer_timeseries(conn,peer_id,None,start_date,end_date,membership_as_of,period,days)
         finally: conn.close()
+
+    @app.get('/api/peers/{peer_id}/rolling-grid')
+    def rolling_several(peer_id:int,periods:str,start_date:str,end_date:str,days:int|None=None,membership_as_of:str|None=None):
+        conn=connection()
+        try:
+            conn.execute('BEGIN')
+            data=rolling_grid(conn,peer_id,start_date,end_date,[p.strip() for p in periods.split(',') if p.strip()],days,membership_as_of)
+        finally: conn.close()
+        # Large lists of plain numbers, so FastAPI's own conversion is skipped.
+        return Response(json.dumps(data,allow_nan=False,separators=(',',':')),media_type='application/json')
 
     @app.post('/api/peers/{peer_id}/comparisons',status_code=201)
     def save_peer(peer_id:int,body:SaveComparisonRequest):

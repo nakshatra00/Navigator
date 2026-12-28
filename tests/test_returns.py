@@ -4,7 +4,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 from navdb.api import create_app
-from navdb.returns import VERSION, RunningTer, average_ter, calculate, compare, over_one_year, period_anchors, peer_timeseries, ranked_cutoffs, rolling_anchor, save_snapshot, ter_history
+from navdb.returns import VERSION, RunningTer, average_ter, calculate, compare, over_one_year, period_anchors, peer_timeseries, ranked_cutoffs, rolling_anchor, rolling_grid, save_snapshot, ter_history
 from datetime import date
 import test_web
 
@@ -172,6 +172,37 @@ class ReturnsTests(unittest.TestCase):
             self.assertEqual(r.status_code,200)
             self.assertEqual(r.json()['days'][0]['funds'][0]['rank'],day['funds'][0]['rank'])
             self.assertEqual(client.get(f'/api/peers/{self.peer}/rolling-returns',params={'period':'CUSTOM','days':0,'start_date':'2026-11-13','end_date':'2026-11-13'}).status_code,400)
+
+    def test_rolling_grid_matches_the_daily_route(self):
+        self.add_ter(1,'2026-10-16',100000000);self.add_ter(2,'2026-10-16',0)
+        self.conn.execute("INSERT INTO nav_observations VALUES(1,'2026-11-12',1000000000,'10',1,1)")
+        self.conn.execute("UPDATE peer_set_memberships SET valid_to='2026-11-13' WHERE peer_set_id=? AND fund_id=2",(self.peer,))
+        self.conn.commit()
+        for members in (None,'2026-11-01'):
+            grid=rolling_grid(self.conn,self.peer,'2026-11-10','2026-11-15',['1M','CUSTOM'],28,members)
+            self.assertEqual(grid['dates'],['2026-11-12','2026-11-13'])      # no weekend, and no day without a NAV
+            for period in ('1M','CUSTOM'):
+                part=grid['periods'][period]
+                daily={d['date']:d for d in peer_timeseries(self.conn,self.peer,None,'2026-11-10','2026-11-15',members,period,28)['days']}
+                for i,day in enumerate(grid['dates']):
+                    expected={f['fund_id']:f for f in daily[day]['funds']}
+                    self.assertEqual(part['starts'][i],daily[day]['requested_start_date'])
+                    for name,limits in (('net','net_thresholds'),('gross','gross_thresholds')):
+                        for value,key in zip(part[name+'_cutoffs'][i],('q1','median','q3','q4')):
+                            wanted=daily[day][limits][key]
+                            self.assertIsNone(value) if wanted is None else self.assertAlmostEqual(value,wanted,5)
+                    for k,fund in enumerate(grid['funds']):
+                        record=expected.get(fund['id'])
+                        self.assertEqual(i in grid['absent'][k],record is None)
+                        if record is None: self.assertIsNone(part['net'][k][i]);continue
+                        self.assertEqual(i in grid['no_nav'][k],record['end_nav_date']!=day)
+                        self.assertEqual((part['rank'][k][i],part['gross_rank'][k][i]),(record['rank'],record['gross_rank']))
+                        for name,key in (('net','annualised_return_pct'),('gross','estimated_gross_return_pct'),('ter','average_ter_pct')):
+                            self.assertIsNone(part[name][k][i]) if record[key] is None else self.assertAlmostEqual(part[name][k][i],record[key],5)
+        with TestClient(create_app(self.fixture.root,9000),base_url='http://127.0.0.1:9000') as client:
+            ask=lambda **more:client.get(f'/api/peers/{self.peer}/rolling-grid',params={'periods':'1M','start_date':'2026-11-10','end_date':'2026-11-15'}|more)
+            self.assertEqual(ask().json()['periods'].keys(),{'1M'})
+            for wrong in ({'periods':'1D'},{'periods':''},{'periods':'1M,1M'},{'periods':'9Z'},{'start_date':'2010-01-01'},{'periods':'CUSTOM','days':0}): self.assertEqual(ask(**wrong).status_code,400,wrong)
 
     def test_fixed_membership_comparison_snapshot_remains_immutable(self):
         anchors=[{'key':'FYTD','anchor_date':'2026-03-31'}]

@@ -70,6 +70,9 @@ CALLS = {
     ('get', '/api/peers/{peer_id}/rolling-returns'): ('Returns', 'Rolling returns', 'Returns and ranks for each day, over a period that moves with it.', [
         q('period', 'Such as 1M, 1Y or 3Y, or CUSTOM with days.', '1M', True), q('start_date', 'First day to show.', START, True), q('end_date', 'Last day to show.', DAY, True),
         q('days', 'Length of a CUSTOM period.', type='integer'), q('membership_as_of', 'Use the members on this day.')], None),
+    ('get', '/api/peers/{peer_id}/rolling-grid'): ('Returns', 'Rolling returns for several periods', 'The same returns and ranks for up to 12 periods in one answer, much faster. Only days with a NAV are given. Every list follows the order of `dates`, and the outer lists follow `funds`.', [
+        q('periods', 'Separated by commas: 1W, 2W, 1M, 2M, 3M, 6M, 1Y, 3Y, 5Y or CUSTOM.', '1M,1Y,3Y', True), q('start_date', 'First day to show.', START, True), q('end_date', 'Last day to show, at most ten years later.', DAY, True),
+        q('days', 'Length of a CUSTOM period.', type='integer'), q('membership_as_of', 'Use the members on this day.')], None),
     ('get', '/api/peers'): ('Peer sets', 'List peer sets', 'With the number of funds in each.', [AS_OF], None),
     ('get', '/api/peers/{peer_id}'): ('Peer sets', 'One peer set', 'Its funds, past and present.', [AS_OF], None),
     ('post', '/api/peers'): ('Peer sets', 'Create a peer set', '', None, {'name': 'My peer set', 'subcategory_id': 0, 'description': ''}),

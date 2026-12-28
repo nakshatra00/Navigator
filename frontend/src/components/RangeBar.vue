@@ -4,7 +4,7 @@ import { formatDate } from '../api.js'
 import { dateTicks, lineRuns } from '../chartHistory.js'
 // Your fund over every loaded day, with a window to drag. modelValue is [first, last] as positions in dates.
 const props=defineProps({dates:Array,values:Array,modelValue:Array,minimum:{type:Number,default:6}})
-const emit=defineEmits(['update:modelValue'])
+const emit=defineEmits(['update:modelValue','grab'])
 const box=ref(null),last=computed(()=>Math.max(1,props.dates.length-1))
 const at=i=>i/last.value*100
 const path=computed(()=>{
@@ -23,14 +23,14 @@ function move(kind,delta,from=props.modelValue){
 let stop
 function drag(event,kind){
   const start=event.clientX,from=[...props.modelValue],width=box.value.clientWidth,target=event.currentTarget
-  target.setPointerCapture(event.pointerId);event.preventDefault();target.focus()
+  emit('grab');target.setPointerCapture(event.pointerId);event.preventDefault();target.focus()
   const onMove=e=>move(kind,Math.round((e.clientX-start)/width*last.value),from)
   stop=()=>{target.removeEventListener('pointermove',onMove);target.removeEventListener('pointerup',stop);target.removeEventListener('pointercancel',stop)}
   target.addEventListener('pointermove',onMove);target.addEventListener('pointerup',stop);target.addEventListener('pointercancel',stop)
 }
 function key(event,kind){
   const step={ArrowLeft:-1,ArrowRight:1,PageDown:-30,PageUp:30,Home:-1e6,End:1e6}[event.key]
-  if(step){event.preventDefault();move(kind,event.shiftKey?step*7:step)}
+  if(step){event.preventDefault();emit('grab');move(kind,event.shiftKey?step*7:step)}
 }
 onUnmounted(()=>stop?.())
 </script>

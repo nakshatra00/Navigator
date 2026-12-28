@@ -380,6 +380,70 @@ def peer_timeseries(conn, peer_id, anchor_date, start_date, end_date, membership
             'rolling_period':rolling_period,'rolling_days':rolling_days if rolling_period=='CUSTOM' else None}
 
 
+def rolling_grid(conn, peer_id, start_date, end_date, periods, rolling_days=None, membership_as_of=None):
+    """peer_timeseries for several rolling periods at once, with NAVs and TER read a single time.
+
+    Only days on which a member published a NAV are given, as lists in the order of `dates` and `funds`."""
+    start=parse_day(start_date);end=parse_day(end_date)
+    if end<start: raise ValueError('The last date must be on or after the first date.')
+    if (end-start).days>=3660: raise ValueError('Choose at most ten years at a time.')
+    if not periods or len(periods)>12 or len(set(periods))!=len(periods) or '1D' in periods: raise ValueError('Choose between 1 and 12 different rolling periods, 1W or longer.')
+    peer=conn.execute('SELECT id,name FROM peer_sets WHERE id=?',(peer_id,)).fetchone()
+    if not peer: raise ValueError('Peer set not found.')
+    member_date=parse_day(membership_as_of).isoformat() if membership_as_of is not None else None
+    members=[dict(r) for r in conn.execute("""SELECT m.fund_id,m.valid_from,m.valid_to,f.name,s.id series_id,s.amfi_code FROM peer_set_memberships m
+        JOIN funds f ON f.id=m.fund_id LEFT JOIN plans p ON p.fund_id=f.id AND p.plan_type='DIRECT'
+        LEFT JOIN nav_series s ON s.plan_id=p.id AND s.option_type='GROWTH' AND s.representative=1
+        WHERE m.peer_set_id=? ORDER BY m.fund_id""",(peer_id,))]
+    active=lambda m,day: m['valid_from']<=day and (m['valid_to'] is None or m['valid_to']>day)
+    if member_date:
+        members=[m for m in members if active(m,member_date)]
+        if not members: raise ValueError('No peer-set members are active on the selected membership date.')
+    else: members=[m for m in members if m['valid_from']<=end_date and (m['valid_to'] is None or m['valid_to']>start_date)]
+    funds={m['fund_id']:m for m in members};spans={}
+    for m in members: spans.setdefault(m['fund_id'],[]).append(m)
+    first=min(rolling_anchor(start,p,rolling_days) for p in periods)
+    lookup=HistoryLookup(conn,peer_id,first,end_date)
+    published={f:lookup.navs.get(m['series_id'],([],[]))[0] for f,m in funds.items()}
+    dates=sorted({d for days in published.values() for d in days[bisect_left(days,start_date):]})
+    belongs={f:[bool(member_date) or any(active(m,d) for m in spans[f]) for d in dates] for f in funds}
+    result={}
+    for period in periods:
+        starts=[rolling_anchor(parse_day(d),period,rolling_days).isoformat() for d in dates]
+        rows={name:{f:[None]*len(dates) for f in funds} for name in ('net','gross','ter','elapsed','rank','gross_rank')}
+        cutoffs={'net':[],'gross':[]}
+        for i,(day,anchor) in enumerate(zip(dates,starts)):
+            compound=over_one_year(anchor,day);values={'net':{},'gross':{}}
+            for f,m in funds.items():
+                if not belongs[f][i] or m['series_id'] is None: continue
+                begin,finish=lookup.nav(m['series_id'],anchor),lookup.nav(m['series_id'],day)
+                if not begin or not finish or begin['nav_scaled']<=0 or finish['nav_scaled']<=0: continue
+                elapsed=(parse_day(finish['valuation_date'])-parse_day(begin['valuation_date'])).days
+                if elapsed<=0: continue
+                # The same steps as calculate, which gives the working behind one day.
+                try:
+                    ratio=finish['nav_scaled']/begin['nav_scaled'];net=annualise(ratio,elapsed,compound)
+                    if not math.isfinite(net): continue
+                    ter=lookup.ter(f,begin['valuation_date'],finish['valuation_date'])[0]
+                    gross=None if ter is None else annualise(before_ter(ratio,ter,elapsed),elapsed,compound)
+                except (OverflowError,ValueError): continue
+                values['net'][f]=net;rows['elapsed'][f][i]=elapsed
+                if gross is not None: values['gross'][f]=gross;rows['ter'][f][i]=round(ter,6)
+            for basis,rank in (('net','rank'),('gross','gross_rank')):
+                found=list(values[basis].values());cut=ranked_cutoffs(found)
+                cutoffs[basis].append([cut[k] if cut[k] is None else round(cut[k],6) for k in ('q1','median','q3','q4')])
+                for f,value in values[basis].items():
+                    rows[basis][f][i]=round(value,6);rows[rank][f][i]=1+sum(other>value for other in found)
+        result[period]={'starts':starts,**{name:[row[f] for f in funds] for name,row in rows.items()},'net_cutoffs':cutoffs['net'],'gross_cutoffs':cutoffs['gross']}
+    own={f:set(days) for f,days in published.items()}
+    return {'peer_set':dict(peer),'start_date':start_date,'end_date':end_date,'membership_as_of':member_date,'calculation_version':VERSION,'dates':dates,
+            'rolling_days':rolling_days if 'CUSTOM' in periods else None,
+            'funds':[{'id':f,'name':m['name'],'amfi_code':m['amfi_code']} for f,m in funds.items()],
+            # Days on which a fund was not in the peer set, and days on which it published no NAV of its own.
+            'absent':[[i for i,here in enumerate(belongs[f]) if not here] for f in funds],
+            'no_nav':[[i for i,d in enumerate(dates) if d not in own[f]] for f in funds],'periods':result}
+
+
 def save_snapshot(conn, peer_id, end_date, anchors, expected_signature=None, membership_as_of=None):
     result=compare(conn,peer_id,end_date,anchors,membership_as_of=membership_as_of)
     if expected_signature is not None and result['signature'] != expected_signature:
