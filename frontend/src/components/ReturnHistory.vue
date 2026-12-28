@@ -249,7 +249,7 @@ onUnmounted(()=>{clearTimeout(timer);clearTimeout(dateTimer);runRequest++})
   <section ref="root" class="returns" aria-label="Returns history" :aria-busy="busy">
     <div class="headline">
       <slot />
-      <span v-if="result" class="quiet">{{ result.funds.length }} funds</span>
+      <span v-if="result" class="quiet">{{ result.funds.length }} funds · Direct, Growth</span>
       <span v-if="memberNote" class="note-pill">{{ memberNote }}</span>
       <div class="tools">
         <button type="button" class="excel" title="Every fund, for the dates on the chart" :disabled="!result||busy||exporting" @click="exportExcel"><Icon name="download" :size="15" />Export to Excel</button>

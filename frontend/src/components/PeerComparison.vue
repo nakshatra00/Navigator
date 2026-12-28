@@ -263,7 +263,7 @@ async function datesChosen(){
   <section ref="root" class="returns" aria-label="Peer return comparison" data-csv-scope :aria-busy="busy">
     <div class="headline">
       <slot />
-      <span v-if="result" class="quiet">{{ result.funds.length }} funds</span>
+      <span v-if="result" class="quiet">{{ result.funds.length }} funds · Direct, Growth</span>
       <span v-if="memberNote" class="note-pill">{{ memberNote }}</span>
       <div class="tools">
         <button type="button" class="excel" title="The funds, period and columns shown" :disabled="!result||busy||exporting" @click="exportExcel"><Icon name="download" :size="15" />Export to Excel</button>
