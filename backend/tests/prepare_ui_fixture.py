@@ -1,9 +1,9 @@
-"""Create an isolated copy of the real dataset for manual browser acceptance checks."""
-import shutil
+"""Create an isolated copy of the real dataset for manual browser acceptance checks. From the backend folder: python -m tests.prepare_ui_fixture"""
 import sqlite3
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1]
+from navdb.core import DEFAULT_ROOT as root
+
 target = root / 'reports/ui-test-data'
 (target / 'data').mkdir(parents=True, exist_ok=True)
 original = sqlite3.connect(root / 'data/nav.sqlite')
@@ -13,5 +13,4 @@ try:
 finally:
     copy.close()
     original.close()
-shutil.copytree(root / 'frontend/dist', target / 'frontend/dist', dirs_exist_ok=True)
 print(f'UI test database: {target}')

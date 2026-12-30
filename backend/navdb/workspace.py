@@ -41,7 +41,7 @@ def script(conn, name):
 
 def shared(root):
     """The copy of saved work kept with the code. It only starts a folder that has none of its own."""
-    return root / 'saved-work/workspace.sqlite'
+    return core.saved_work(root) / 'workspace.sqlite'
 
 
 def save_shared(root):

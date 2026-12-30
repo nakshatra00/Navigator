@@ -52,30 +52,44 @@ curl -I http://SERVER:9090/
 
 Keep both windows open while colleagues use the site.
 
-Open [Data Update](http://127.0.0.1:9090/#updates) on the laptop. Share the printed address matching the laptop's office network adapter, for example `http://192.168.1.20:9090/#updates`. Localhost works only on the host laptop. Check the address again after changing networks.
+Open [Data Update](http://127.0.0.1:9090/updates) on the laptop. Share the printed address matching the laptop's office network adapter, for example `http://192.168.1.20:9090/updates`. Localhost works only on the host laptop. Check the address again after changing networks.
 
-Everyone who can reach this site can modify shared data without a login. Use only on a trusted office network. Keep the laptop awake. If colleagues cannot connect, check that both windows are running and that office policy allows inbound TCP 9090 from colleague devices. Do not expose the port to the internet. For laptop-only use, set `set NAVDB_LOCAL_ONLY=1` before starting the second window. Press Ctrl+C in each window after updates finish to stop.
+Everyone who can reach this site can modify shared data without a login. Use only on a trusted office network. Keep the laptop awake. If colleagues cannot connect, check that both windows are running and that office policy allows inbound TCP 9090 from colleague devices. Do not expose the port to the internet. For laptop-only use, run `set NAVDB_LOCAL_ONLY=1` in the second window before `npm run serve`. Press Ctrl+C in each window after updates finish to stop.
 
 ## API page
 
-While the backend runs, open <http://127.0.0.1:9000/docs> on the same computer. It lists every call with an example. Open one, click **Try it out**, then **Execute**. Calls marked **changes data** act on the real data at once. The page works without internet and does not open from other computers.
+While the backend runs, open <http://127.0.0.1:9000/docs> on the same computer. It lists every call with an example. Open one, click **Try it out**, then **Execute**. Calls marked **changes data** act on the real data at once. The page works without internet.
+
+To open it from other computers too, start the backend like this, from the NAVigator folder, and use this computer's address, for example `http://192.168.1.20:9000/docs`. The firewall must allow port 9000 as well as 9090. There is no login, so anyone who can open the page can change the data.
+
+```bat
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 9000
+```
 
 ## Updating data
 
 - Click **Update Latest** to refresh the last 14 calendar days through today in India. Keep the laptop connected until the update finishes. If a source fails, the other can still succeed. Use **Retry NAV** or **Retry TER** in the history.
 - If the server has no internet, open Data Update at the office address on a Windows PC that has internet, and click **Save the update button**. Double-click the saved **Update NAVigator** file whenever you want new data. It downloads from AMFI and updates the server, using only Command Prompt and the `curl` that comes with Windows. Save it again if the server's address changes.
 - To update by hand, use the AMFI links on the page. **Direct file** already covers the dates needed; **AMFI website** opens AMFI's own page, where you choose them yourself. Save the files, then drop them all into the upload box together: NAV, TER and scheme list files are recognised from their contents, up to 64 MB each. If one file is wrong, nothing is loaded. Values already held are skipped, and TER names that cannot be matched are listed under Data quality.
-- **Complete to** is the last day for which at least 90% as many values were published as on the busiest day of the past month. It stays on the last business day over weekends and holidays, and comparisons open on it. Some funds can be newer or older. Check the last ten runs on the page and the JSON reports in `reports/manual_updates`. **Refresh** in the header reloads data without downloading from AMFI.
-- An update always reaches back to the newest date held, so missed weeks fill in on their own. To fetch particular dates again, run `set PYTHONPATH=src` and then `python -m navdb update --start 2026-11-01 --end 2026-11-30`. Use at most 90 days per run.
+- **Complete to** is the last day for which at least 90% as many values were published as on the busiest day of the past month. It stays on the last business day over weekends and holidays, and comparisons open on it. Some funds can be newer or older. Check the last ten runs on the page and the JSON reports in `reports/manual_updates`, beside the `data` folder. **Refresh** in the header reloads data without downloading from AMFI.
+- An update always reaches back to the newest date held, so missed weeks fill in on their own. To fetch particular dates again, run `cd backend` and then `python -m navdb update --start 2026-11-01 --end 2026-11-30`. Use at most 90 days per run.
 - Only one update runs at once. If a crash leaves a lock, stop both windows, confirm no update command is active, then delete `data/manual_update.lock` and `data/amfi.lock` before restarting.
 
 ## A server without internet
 
-Run `npm run server` on a PC that has the current data. It makes a `NAVigator-Server` folder in `reports` that needs nothing installed: Python, Node, the website and AMFI's data are inside. It does not change any other folder.
+It needs the same Python 3.12 and Node.js as the PC you prepare it on. On a PC with internet where NAVigator already runs, save the backend's packages in the NAVigator folder:
 
-1. Copy the folder to a drive on the server itself, beside the earlier NAVigator folder and not over it.
-2. Close the earlier NAVigator on the server, then double-click **1 Set up NAVigator** and give it the earlier folder. Peer sets, snapshots and anchor dates are copied from there; the earlier folder is only read, so it stays as the backup.
-3. Double-click **2 Start NAVigator** and keep its window open. It prints the addresses to share.
+```bat
+python -m pip download -r backend\requirements.txt -d packages
+```
+
+Close NAVigator and copy the whole folder, with `packages`, `frontend\node_modules` and the data, to a drive on the server itself. To keep the server's own peer sets, replace the copied `workspace.sqlite` with the one from the server's earlier `data` folder. On the server, in the new folder, run this once:
+
+```bat
+python -m pip install --no-index --find-links packages -r backend\requirements.txt
+```
+
+Then start both parts as in the [README](README.md#4-run-it).
 
 ## Backup
 

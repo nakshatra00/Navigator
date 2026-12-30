@@ -1,9 +1,7 @@
 {
-  "name": "nav-office",
+  "name": "navigator",
   "private": true,
   "scripts": {
-    "serve": "node office.mjs serve",
-    "start": "node office.mjs start",
-    "server": "node office.mjs server"
+    "serve": "npm --prefix frontend run serve"
   }
 }

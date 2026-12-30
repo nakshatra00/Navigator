@@ -22,12 +22,11 @@ Dates are written `YYYY-MM-DD`. Find a fund's id with **Search funds** and a pee
 
 ### Start it from Command Prompt
 
-| Command | What it starts |
-| --- | --- |
-| `python -m uvicorn main:app --port 9000` | This backend |
-| `npm run serve` | The frontend, on port 9090, once the backend is running |
+From the NAVigator folder: `python -m uvicorn backend.main:app --port 9000`
 
-This page opens only on the computer that runs the backend: http://127.0.0.1:9000/docs'''
+From the backend folder itself: `python -m uvicorn main:app --port 9000`
+
+On this computer the page is at http://127.0.0.1:9000/docs. Add `--host 0.0.0.0` to the command to open this page from other computers too, at the address of this one, such as http://192.168.1.20:9000/docs. Anyone who can open it can change the data.'''
 TAGS = {'Funds and NAV': 'Funds, their NAV history and how current each one is.',
         'Returns': 'Returns, expense ratios and rankings. Nothing is stored.',
         'Peer sets': 'Groups of funds that are compared, and which funds belong to them when.',

@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from .collect import collect
-from .core import DEFAULT_ROOT, START, END, audit, category, export_csv, subcategory, window
+from .core import BACKEND, DEFAULT_ROOT, START, END, audit, category, export_csv, subcategory, window
 from .ingest import ingest
 from .reporting import reports, validate
 from .workspace import connect
@@ -31,7 +31,6 @@ def parser():
     c = commands.add_parser('update', help='Manually fetch fresh AMFI NAV and TER data')
     c.add_argument('--start', help='First date, YYYY-MM-DD; defaults to a 14-calendar-day lookback')
     c.add_argument('--end', help='Last date, YYYY-MM-DD; defaults to today in India')
-    c = commands.add_parser('serve'); c.add_argument('--port', type=int, default=9000)
     c = commands.add_parser('category-add'); c.add_argument('name')
     c = commands.add_parser('subcategory-add'); c.add_argument('category_id', type=int); c.add_argument('name')
     c = commands.add_parser('classify'); c.add_argument('fund_id', type=int); c.add_argument('subcategory_id', type=int); c.add_argument('--observed', required=True)
@@ -53,10 +52,6 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     root = args.root.resolve()
-    if args.command == 'serve':
-        from .api import serve
-        serve(root, args.port)
-        return
     if args.command.startswith('amfi-'):
         amfi(root, args)
         return
@@ -104,7 +99,7 @@ def execute(conn, root, args):
         return update(conn,root,start=args.start,end=args.end)
     if command == 'test':
         import unittest
-        suite = unittest.defaultTestLoader.discover(str(DEFAULT_ROOT / 'tests'), pattern='test_*.py')
+        suite = unittest.defaultTestLoader.discover(str(BACKEND / 'tests'), pattern='test_*.py')
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         return {'tests_run': result.testsRun, 'passed': result.wasSuccessful()}
     if command in ('init', 'collect', 'ingest'):

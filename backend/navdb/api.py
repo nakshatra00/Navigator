@@ -1,15 +1,16 @@
-"""FastAPI transport for the local NAV research workspace."""
+"""The backend's API. It serves data only; the website is a separate program that calls it."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import secrets
+import socket
 import sqlite3
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from .core import DEFAULT_ROOT, audit, now
@@ -47,20 +48,25 @@ class SavedAnchor(BaseModel):
     archived: bool = False
 
 
+def office_client(request):
+    try: return ipaddress.ip_address(request.client.host).is_private
+    except (AttributeError,ValueError): return True      # not a network connection, as in the tests
+
+
 def create_app(root: Path = DEFAULT_ROOT, port: int = 9000):
     app=FastAPI(docs_url=None,redoc_url=None)
     app.state.root=Path(root); app.state.token=secrets.token_urlsafe(32)
 
     @app.middleware('http')
     async def secure(request: Request, call_next):
-        allowed={f'127.0.0.1:{port}',f'localhost:{port}'}
-        if request.headers.get('host') not in allowed:
-            return JSONResponse({'error':'Use the local server address.'},status_code=403)
-        if request.headers.get('x-shared-site') and request.url.path.startswith(('/docs','/openapi.json')):
-            return JSONResponse({'error':'The API page opens only on the computer that runs the backend.'},status_code=403)
+        # The address the visitor reached this computer at, or its name. Any other name could be a website posing as this one.
+        reached,at=request.scope.get('server') or ('127.0.0.1',port)
+        allowed={f'{name}:{at}' for name in ('127.0.0.1','localhost',socket.gethostname().lower(),reached)}
+        if request.headers.get('host','').lower() not in allowed or not office_client(request):
+            return JSONResponse({'error':"Open this with the computer's network address or name, for example http://192.168.1.20:9000/docs."},status_code=403)
         if request.method not in ('GET','HEAD','OPTIONS'):
             origin=request.headers.get('origin')
-            origins={f'http://{h}' for h in allowed}|{'http://127.0.0.1:9090','http://localhost:9090'}
+            origins={f'http://{h}' for h in allowed}
             if origin and origin not in origins:
                 return JSONResponse({'error':'Cross-origin writes are not allowed.'},status_code=403)
             if not secrets.compare_digest(request.headers.get('x-navdb-token',''),app.state.token):
@@ -311,12 +317,8 @@ def create_app(root: Path = DEFAULT_ROOT, port: int = 9000):
 
     from .api_docs import add_docs
     add_docs(app)
-    static=app.state.root/'frontend/dist'
-    app.mount('/',StaticFiles(directory=static,html=True,check_dir=False),name='frontend')
+
+    @app.get('/',include_in_schema=False)
+    def home(): return RedirectResponse('/docs')
+
     return app
-
-
-def serve(root=DEFAULT_ROOT,port=9000):
-    import uvicorn
-    print(f'Backend: http://127.0.0.1:{port}  API page: http://127.0.0.1:{port}/docs',flush=True)
-    uvicorn.run(create_app(root,port),host='127.0.0.1',port=port,log_level='warning')

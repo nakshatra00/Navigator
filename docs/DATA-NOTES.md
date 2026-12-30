@@ -1,6 +1,6 @@
 # How the data and calculations work
 
-To start NAVigator, see the [README](../README.md). This page is reference only. Run its commands in Command Prompt from the project folder, after `set PYTHONPATH=src`.
+To start NAVigator, see the [README](../README.md). This page is reference only. Run its commands in Command Prompt from the `backend` folder. `data` and `reports` are in that folder too, or beside it in a copy made before 30 December 2026.
 
 A manually operated SQLite data pilot for Indian mutual funds, covering **16 October–15 November 2026, inclusive**, with resumable NAV and TER history backfills across the identifiable Direct-plan fund universe. It contains identifiable Direct Growth, Direct IDCW, and other explicitly published Direct variants, together with available expense disclosures, official classifications, and structures for custom categories and peer sets.
 
@@ -188,10 +188,9 @@ python -m navdb report
 
 The universe-wide TER backfill processed all 105 available indexed AMFI monthly reports from 2018 through 15 November 2026; downloading every listed report does not establish complete TER coverage. Original reports are in `data/raw/universe_ter_history/`; per-month counts, unmatched rows, conflicts, failures and progress are in `reports/universe_ter_backfill.json`. The AMFI month indexes retrieved for this period do not list February or March 2018. The importer uses a uniquely mapped official scheme code plus a matching exact fund name or a documented historical alias; it rejects codes shared by different source names unless every name is a specifically verified alias for that same scheme. If a usable code is unavailable, it requires a unique exact name or uniquely established historical NAV alias with no known code conflict. It never uses fuzzy matching. Published zero and missing TER remain distinct, plan scope and components are preserved, and differing same-day disclosures remain flagged. Missing or ambiguous historical matches are not filled by another fund.
 
-To resume the manual job after interruption, run from the project directory:
+To resume the manual job after interruption, run from the `backend` folder:
 
 ```bat
-$env:PYTHONPATH = (Join-Path $PWD 'src')
 python -m navdb.backfill_ter_universe
 python -m navdb report
 ```
@@ -207,7 +206,6 @@ The four selected Banking & PSU Direct plans also have AMFI historical monthly e
 The universe-wide Direct-plan NAV backfill processes official open-ended, closed-ended and interval reports from 1 January 2013 through 15 October 2026, working backwards in 90-day windows. All 168 requested reports have been processed without download failures: see `reports/universe_nav_backfill.json` for completed windows, exclusions and status; `data/raw/universe_nav_history/` contains the original compressed reports. It accepts identifiable Direct plans only and keeps ambiguous rows as issues. The earlier four-fund and pilot records remain in place. The process can be resumed after interruption by running these PowerShell commands from the project directory:
 
 ```bat
-$env:PYTHONPATH = (Join-Path $PWD 'src')
 python -m navdb.backfill_universe
 python -m navdb report
 ```
@@ -227,6 +225,8 @@ Each database has one configured window. A different window requires a separate 
 
 ## Project files
 
+All of these are in the `backend` folder. The website is in `frontend`.
+
 ```text
 data/
   amfi.sqlite                   All AMFI NAV and TER data
@@ -234,7 +234,8 @@ data/
   nav.sqlite                    Earlier database, no longer used by the app
   raw/                          Original downloaded source bytes
     manifest.json               URLs, parameters, timestamps, SHA-256 hashes
-src/navdb/
+main.py                         What uvicorn starts
+navdb/
   schema.sql                    Tables, constraints, triggers, and SQL views
   core.py                       Connections, schema upgrades, exact values, provenance
   parsers.py                    Current/legacy NAV and XLSX readers
@@ -505,7 +506,7 @@ The `test` command uses the launcher's Python, so it also works on this computer
 
 `reports/validation.json` records integrity checks, foreign keys, accepted date bounds, Direct-only plans, exact NAV storage, uniqueness, membership overlap checks, representative validity, and source-file hashes. `reports/pilot_verification.json`, when present, additionally records full source-row reconciliation, actual-data rerun counts, and backup verification. Test execution results are saved in `reports/test_results.txt`.
 
-To independently reconcile the added Banking & PSU history with the archived AMFI reports, run `python tests/verify_banking_history.py` with `PYTHONPATH=src`. The browser comparison was checked at desktop and 390-pixel mobile widths; wide result tables scroll within their panel.
+To independently reconcile the added Banking & PSU history with the archived AMFI reports, run `python -m tests.verify_banking_history` in the `backend` folder. The browser comparison was checked at desktop and 390-pixel mobile widths; wide result tables scroll within their panel.
 
 ## Backup and recovery
 

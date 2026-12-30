@@ -7,8 +7,15 @@ import sqlite3
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-DEFAULT_ROOT = Path(__file__).resolve().parents[2]
+BACKEND = Path(__file__).resolve().parents[1]
+# The folder that holds data and reports: the backend itself, or the one above it where they were kept before the two parts were separated.
+DEFAULT_ROOT = BACKEND.parent if (BACKEND.parent / 'data').is_dir() and not (BACKEND / 'data').is_dir() else BACKEND
 START, END = '2026-10-16', '2026-11-15'
+
+
+def saved_work(root):
+    """Saved work and fund names kept with the code."""
+    return (BACKEND if Path(root) in (BACKEND, BACKEND.parent) else Path(root)) / 'saved-work'
 
 
 def now():

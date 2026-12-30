@@ -1,6 +1,6 @@
 """Manual acceptance verification against the real delivered snapshots.
 
-Run from the project root with PYTHONPATH=src. Does not add user peer sets.
+Run from the backend folder: python -m tests.verify_pilot. Does not add user peer sets.
 It repeats the import, checks exact source rows, and creates a temporary backup.
 """
 import json

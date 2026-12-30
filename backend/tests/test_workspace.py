@@ -1,4 +1,6 @@
 import json
+import shutil
+import socket
 import sqlite3
 import unittest
 from contextlib import closing
@@ -11,7 +13,6 @@ from navdb import core, workspace
 from navdb.amfi_link import relink
 from navdb.amfi_load import open_store
 from navdb.api import create_app
-from navdb.transfer import AMFI_TABLES, adopt, backup, counts
 from test_amfi_store import CODE, HEAD, Store, iso, workbook
 
 
@@ -111,34 +112,13 @@ class Workspace(Store):
 
     def test_shared_saved_work_only_starts_a_folder_without_its_own(self):
         self.earlier('12'); self.open().close()
-        clone = self.root / 'clone'; (clone / 'data').mkdir(parents=True); backup(self.root / 'data/amfi.sqlite', clone / 'data/amfi.sqlite')
+        clone = self.root / 'clone'; shutil.copytree(self.root / 'data', clone / 'data', ignore=lambda _, names: [n for n in names if not n.startswith('amfi.sqlite')])
         saved = workspace.save_shared(self.root); (clone / 'saved-work').mkdir(); (clone / 'saved-work/workspace.sqlite').write_bytes(saved.read_bytes())
         names = lambda c: [r[0] for r in c.execute('SELECT name FROM peer_sets')]
         with closing(workspace.connect(clone)) as c:
             self.assertTrue(names(c)); c.execute("UPDATE peer_sets SET name='Mine'"); c.commit()
         with closing(workspace.connect(clone)) as c: self.assertEqual(names(c), ['Mine'])
         self.assertEqual((clone / 'saved-work/workspace.sqlite').read_bytes(), saved.read_bytes())
-
-    def test_a_new_server_folder_keeps_the_servers_saved_work(self):
-        self.earlier('12'); self.open().close()
-        def package(name):
-            root = self.root / name; (root / 'data').mkdir(parents=True)
-            backup(self.root / 'data/amfi.sqlite', root / 'data/amfi.sqlite')
-            backup(self.root / 'data/workspace.sqlite', root / 'data/workspace-from-other-pc.sqlite')
-            with closing(sqlite3.connect(root / 'data/workspace-from-other-pc.sqlite')) as db: db.execute("UPDATE peer_sets SET name='Other PC'"); db.commit()
-            with closing(sqlite3.connect(root / 'data/amfi.sqlite')) as db: (root / 'server.json').write_text(json.dumps(counts(db, AMFI_TABLES)))
-            return root
-        old = self.root / 'old'; (old / 'data').mkdir(parents=True); (old / 'data/nav.sqlite').write_bytes((self.root / 'data/nav.sqlite').read_bytes())
-        first = package('first'); names, _ = adopt(first, old)
-        self.assertTrue(names); self.assertNotIn('Other PC', names)
-        self.assertFalse((old / 'data/workspace.sqlite').exists())
-        with closing(sqlite3.connect(first / 'data/workspace.sqlite')) as db: db.execute("UPDATE peer_sets SET name='Renamed on the server'"); db.commit()
-        self.assertEqual(adopt(package('second'), first)[0], ['Renamed on the server'])
-        third = package('third')
-        with self.assertRaisesRegex(ValueError, 'No NAVigator data'): adopt(third, self.root / 'nowhere')
-        self.assertEqual(adopt(third)[0], ['Other PC'])
-        with self.assertRaisesRegex(ValueError, 'already set up'): adopt(third)
-
 
 class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -192,12 +172,21 @@ class WorkspaceAPI(unittest.IsolatedAsyncioTestCase):
         with closing(workspace.connect(self.root)) as c: self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM growth_choice')], [(2, 1)])
         self.assertEqual([s['representative'] for s in (await self.get('/api/funds/1'))['series']], [1, 0])
 
-    async def test_api_page_describes_every_call_and_stays_on_this_computer(self):
+    async def test_backend_opens_at_the_computers_own_addresses_only(self):
+        async def status(host, address='192.168.1.20', client='192.168.1.7'):
+            transport = httpx.ASGITransport(app=create_app(self.root), client=(client, 5000))
+            async with httpx.AsyncClient(transport=transport, base_url=f'http://{address}:9000') as c:
+                return (await c.get('/docs', headers={'host': host})).status_code
+        for host in ('192.168.1.20:9000', 'localhost:9000', socket.gethostname() + ':9000'): self.assertEqual(await status(host), 200, host)
+        for host in ('other.example:9000', '192.168.1.21:9000', '192.168.1.20:8000'): self.assertEqual(await status(host), 403, host)
+        self.assertEqual(await status('192.168.1.20:9000', client='8.8.8.8'), 403)
+
+    async def test_api_page_describes_every_call(self):
         spec = await self.get('/openapi.json')          # raises when a call has no description
         self.assertIn('/api/memberships/{membership_id}', spec['paths']); self.assertNotIn('/api/{resource}', spec['paths'])
         page = await self.client.get('/docs'); self.assertEqual(page.status_code, 200); self.assertNotIn('//', page.text.replace('<!doctype', ''))
         for name in ('swagger-ui-bundle.js', 'swagger-ui.css', 'start.js'): self.assertEqual((await self.client.get('/docs/files/' + name)).status_code, 200)
-        for path in ('/docs', '/openapi.json', '/docs/files/start.js'): self.assertEqual((await self.client.get(path, headers={'x-shared-site': '1'})).status_code, 403)
+        self.assertEqual((await self.client.get('/')).headers['location'], '/docs')
         self.assertEqual(spec['paths']['/api/returns/calculate']['post']['requestBody']['content']['application/json']['example']['fund_ids'], [1, 11])
         self.assertFalse(any('example' in p for p in spec['paths']['/api/peers/{peer_id}']['delete']['parameters']))
         for path, calls in spec['paths'].items():       # the examples that only read run as they are

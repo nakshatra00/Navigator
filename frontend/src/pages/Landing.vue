@@ -24,7 +24,7 @@ const lines = [
         <div class="kicker">FIXED INCOME INTELLIGENCE</div>
         <h1>See where <br>your fund stands.</h1>
         <p>Compare mutual fund returns, peer rankings and quartile gaps over time.</p>
-        <a href="#returns">Navigate <Icon name="arrow" :size="23" /></a>
+        <RouterLink to="/returns">Navigate <Icon name="arrow" :size="23" /></RouterLink>
       </div>
       <figure aria-hidden="true">
         <svg class="dial" viewBox="0 0 700 570" aria-hidden="true">

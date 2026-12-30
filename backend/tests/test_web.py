@@ -3,21 +3,20 @@ import csv
 import io
 import sqlite3
 import tempfile
-import threading
 import unittest
-from http.client import HTTPConnection
 from pathlib import Path
 
+from fastapi.testclient import TestClient
+
+from navdb.api import create_app
 from navdb.core import connect, window
-from navdb.web import APIError, bootstrap, export_data, funds, make_server, mutate, peer_detail
+from navdb.web import APIError, bootstrap, export_data, funds, mutate, peer_detail
 
 
 class WebTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        (self.root / 'frontend/dist').mkdir(parents=True)
-        (self.root / 'frontend/dist/index.html').write_text('<!doctype html><title>Test workspace</title>')
         self.conn = connect(self.root)
         window(self.conn)
         self.conn.execute("INSERT INTO source_documents(id,path,url,sha256,retrieved_at,kind) VALUES(1,'data/raw/test.txt','https://example.invalid','hash','2026-11-16','test')")
@@ -31,13 +30,8 @@ class WebTests(unittest.TestCase):
         self.conn.execute("INSERT INTO categories(id,name,origin) VALUES(1,'Equity','official')")
         self.conn.execute("INSERT INTO subcategories(id,category_id,name) VALUES(1,1,'Flexi Cap'),(2,1,'Large Cap')")
         self.conn.commit()
-        self.server = None
 
     def tearDown(self):
-        if self.server:
-            self.server.shutdown()
-            self.server.server_close()
-            self.thread.join()
         self.conn.close()
         self.temp.cleanup()
 
@@ -60,19 +54,12 @@ class WebTests(unittest.TestCase):
         self.assertEqual(data['publications'][-1],{'date':'2026-11-16','count':1})
 
     def start(self):
-        self.server = make_server(self.root, 0)
-        self.thread = threading.Thread(target=lambda: self.server.serve_forever(poll_interval=.01), daemon=True)
-        self.thread.start()
+        self.client = TestClient(create_app(self.root), base_url='http://127.0.0.1:9000', follow_redirects=False)
 
     def request(self, method, path, body=None, headers=None):
-        connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=10)
-        try:
-            connection.request(method, path, json.dumps(body) if body is not None else None,
-                               {'Content-Type': 'application/json', **(headers or {})})
-            response = connection.getresponse()
-            return response.status, dict(response.getheaders()), response.read()
-        finally:
-            connection.close()
+        response = self.client.request(method, path, content=json.dumps(body) if body is not None else None,
+                                       headers={'Content-Type': 'application/json', **(headers or {})})
+        return response.status_code, response.headers, response.content
 
     def test_category_subcategory_crud_and_official_protection(self):
         category = self.change('POST', '/api/categories', {'name': 'Research'})
@@ -147,10 +134,10 @@ class WebTests(unittest.TestCase):
         self.change('PUT', '/api/representatives/1', {})
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM audit_events WHERE action='representative'").fetchone()[0], 1)
 
-    def test_http_security_static_and_bootstrap(self):
+    def test_http_security_and_bootstrap(self):
         self.start()
         status, headers, body = self.request('GET', '/')
-        self.assertEqual(status, 200)
+        self.assertEqual((status, headers['Location']), (307, '/docs'))     # the website is not served from here
         self.assertIn('frame-ancestors', headers['Content-Security-Policy'])
         status, _, body = self.request('GET', '/api/bootstrap')
         token = json.loads(body)['csrf_token']

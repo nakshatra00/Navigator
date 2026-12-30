@@ -17,5 +17,6 @@ frontend/node_modules/
 frontend/.vite/
 frontend/.pnpm-store/
 frontend/dist/
-!saved-work/workspace.sqlite
+!backend/saved-work/workspace.sqlite
+frontend/package-lock.json
 reports/ui-test-data/

@@ -1,22 +1,16 @@
-"""Loopback-only JSON API and static Vue application for the local dataset."""
+"""What the API reads and changes in the workspace."""
 from __future__ import annotations
 
 import csv
 import io
-import json
-import mimetypes
 import re
-import secrets
-import sqlite3
 from datetime import date, datetime, timezone, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from urllib.parse import parse_qs, urlparse, unquote, quote
+from urllib.parse import quote
 
 from .amfi_store import links
-from .core import DEFAULT_ROOT, audit
+from .core import audit
 from .returns import months_before
-from .workspace import components, connect, summary
+from .workspace import components, summary
 
 
 class APIError(Exception):
@@ -453,129 +447,3 @@ def export_data(conn, query):
     for record in cursor:
         writer.writerow([("'" + v if isinstance(v, str) and v.startswith(('=', '+', '-', '@')) else v) for v in record])
     return ('\ufeff' + output.getvalue()).encode('utf-8'), filename
-
-
-class Handler(BaseHTTPRequestHandler):
-    server_version = 'NAVWorkspace/0.1'
-
-    def respond(self, status, data, content_type='application/json; charset=utf-8', headers=None):
-        payload = json.dumps(data, ensure_ascii=False).encode() if content_type.startswith('application/json') else data
-        self.send_response(status)
-        self.send_header('Content-Type', content_type)
-        self.send_header('Content-Length', str(len(payload)))
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('X-Content-Type-Options', 'nosniff')
-        self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'")
-        for key, value in (headers or {}).items(): self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def dispatch(self):
-        port = self.server.server_port
-        allowed_hosts = {f'127.0.0.1:{port}', f'localhost:{port}'}
-        if self.headers.get('Host') not in allowed_hosts:
-            raise APIError('Use the local server address.', 403)
-        url = urlparse(self.path)
-        path = unquote(url.path).rstrip('/') or '/'
-        query = {k: v[-1] for k, v in parse_qs(url.query).items()}
-        if not path.startswith('/api/'):
-            if self.command != 'GET': raise APIError('Method not allowed.', 405)
-            static = (self.server.root / 'frontend/dist').resolve()
-            asset = (static / ('index.html' if path == '/' else path.lstrip('/'))).resolve()
-            if not asset.is_relative_to(static) or not asset.is_file():
-                raise APIError('Frontend not built. Run pnpm build in frontend, then refresh.', 404)
-            return self.respond(200, asset.read_bytes(), mimetypes.guess_type(asset.name)[0] or 'application/octet-stream')
-        if self.command != 'GET':
-            origin = self.headers.get('Origin')
-            origins = {f'http://{h}' for h in allowed_hosts} | {'http://127.0.0.1:9090', 'http://localhost:9090'}
-            if origin and origin not in origins:
-                raise APIError('Cross-origin writes are not allowed.', 403)
-            if not secrets.compare_digest(self.headers.get('X-Navdb-Token', ''), self.server.token):
-                return self.respond(403, {'error':'The local connection needs to be refreshed.','code':'TOKEN_RENEWAL_REQUIRED'})
-            if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
-                raise APIError('Send a JSON request.', 415)
-            length = integer(self.headers.get('Content-Length', '0'), 'Body length', minimum=0, maximum=1_000_000)
-            try:
-                body = json.loads(self.rfile.read(length) or b'{}')
-            except (json.JSONDecodeError, UnicodeDecodeError):
-                raise APIError('Invalid JSON body.') from None
-            if not isinstance(body, dict): raise APIError('Expected a JSON object.')
-        if self.command == 'GET' and path == '/api/security-token':
-            return self.respond(200, {'csrf_token': self.server.token})
-        conn = connect(self.server.root)
-        try:
-            if self.command != 'GET':
-                with conn:
-                    result = mutate(conn, self.command, path, body)
-                return self.respond(201 if self.command == 'POST' else 200, result)
-            if path == '/api/bootstrap':
-                result = bootstrap(conn) | {'csrf_token': self.server.token}
-            elif path == '/api/funds': result = funds(conn, query)
-            elif path.startswith('/api/funds/'): result = fund_detail(conn, integer(path.split('/')[-1]))
-            elif path == '/api/taxonomy': result = taxonomy(conn)
-            elif path == '/api/peers': result = peers(conn, query)
-            elif path.startswith('/api/peers/'): result = peer_detail(conn, integer(path.split('/')[-1]), query)
-            elif path == '/api/nav':
-                series_id = integer(query.get('series_id'))
-                require(conn, 'nav_series', series_id)
-                result = rows(conn, 'SELECT valuation_date date,raw_value value,source_id,source_row FROM nav_observations WHERE series_id=? ORDER BY valuation_date', (series_id,))
-            elif path == '/api/issues':
-                page = integer(query.get('page', '1'), 'Page')
-                kind = query.get('kind', '')
-                where, params = "status='open'", []
-                if kind: where += ' AND kind=?'; params.append(kind)
-                total = conn.execute(f'SELECT COUNT(*) FROM data_issues WHERE {where}', params).fetchone()[0]
-                result = {'items': rows(conn, f'SELECT id,kind,entity,detail,source_id,source_row FROM data_issues WHERE {where} ORDER BY id DESC LIMIT 30 OFFSET ?', [*params, (page-1)*30]), 'total': total, 'page': page}
-            elif path == '/api/export':
-                payload, filename = export_data(conn, query)
-                return self.respond(200, payload, 'text/csv; charset=utf-8', {'Content-Disposition': attachment(filename)})
-            else: raise APIError('API endpoint not found.', 404)
-            return self.respond(200, result)
-        finally:
-            conn.close()
-
-    def handle_request(self):
-        try:
-            self.dispatch()
-        except APIError as exc:
-            self.respond(exc.status, {'error': str(exc)})
-        except sqlite3.IntegrityError as exc:
-            message = str(exc)
-            if 'UNIQUE' in message: message = 'This name or assignment already exists in the selected location.'
-            elif 'CHECK' in message: message = 'The end date must be after the start date.'
-            elif 'overlapping membership' in message: message = 'A selected fund already has a membership overlapping these dates. No changes were saved.'
-            self.respond(409, {'error': message})
-        except (ConnectionResetError, BrokenPipeError): pass
-        except Exception:
-            import traceback
-            traceback.print_exc()
-            self.respond(500, {'error': 'The request could not be completed. No partial changes were saved.'})
-
-    do_GET = handle_request
-    do_POST = handle_request
-    do_PATCH = handle_request
-    do_DELETE = handle_request
-    do_PUT = handle_request
-
-
-def make_server(root=DEFAULT_ROOT, port=9000):
-    conn = connect(root)
-    conn.close()
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
-    server.root = Path(root)
-    server.token = secrets.token_urlsafe(32)
-    server.daemon_threads = True
-    return server
-
-
-def serve(root=DEFAULT_ROOT, port=9000):
-    server = make_server(root, port)
-    print(f'NAV workspace: http://127.0.0.1:{server.server_port}', flush=True)
-    print('Local access only. Press Ctrl+C to stop.', flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
